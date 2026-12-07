@@ -7,6 +7,7 @@ import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.domain.repository.LocalMusicRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +46,7 @@ class HomeViewModel(
         }
     }
 
+    @OptIn(FlowPreview::class)
     fun onAppForegroundedWithAudioAccess() {
         _uiState.update { it.copy(hasAudioAccess = true, message = null) }
 
