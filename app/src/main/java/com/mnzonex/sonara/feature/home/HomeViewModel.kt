@@ -3,6 +3,7 @@ package com.mnzonex.sonara.feature.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mnzonex.sonara.core.player.PlaybackController
+import com.mnzonex.sonara.core.player.PlaybackSnapshot
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.domain.repository.LocalMusicRepository
 import kotlinx.coroutines.CancellationException
@@ -33,6 +34,7 @@ class HomeViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+    val playbackState: StateFlow<PlaybackSnapshot> = playbackController.playbackState
 
     private var scanJob: Job? = null
     private var scanRequested = false
@@ -49,6 +51,7 @@ class HomeViewModel(
     @OptIn(FlowPreview::class)
     fun onAppForegroundedWithAudioAccess() {
         _uiState.update { it.copy(hasAudioAccess = true, message = null) }
+        playbackController.connect()
 
         if (mediaObserverJob?.isActive != true) {
             mediaObserverJob = viewModelScope.launch {
@@ -171,12 +174,40 @@ class HomeViewModel(
             return
         }
 
+        _uiState.update { it.copy(message = null) }
         playbackController.playQueue(tracks, index) { error ->
-            _uiState.update {
-                it.copy(message = error.message ?: "Playback could not be started.")
-            }
+            val friendlyMessage = error.message?.takeIf(String::isNotBlank)
+                ?: "This audio could not be played. Try another song."
+            _uiState.update { it.copy(message = friendlyMessage) }
         }
     }
+
+    /** The row's action button toggles the selected item instead of restarting it. */
+    fun togglePlayback(track: Track) {
+        val current = playbackController.playbackState.value
+        if (current.currentTrackId == track.id && current.errorMessage == null) {
+            playbackController.togglePlayback()
+        } else {
+            // A failed item is rebuilt as a fresh queue rather than toggling a dead player.
+            play(track)
+        }
+    }
+
+    fun toggleCurrentPlayback() {
+        val current = playbackController.playbackState.value
+        val track = _uiState.value.tracks.firstOrNull { it.id == current.currentTrackId }
+        if (track != null && current.errorMessage != null) {
+            play(track)
+        } else {
+            playbackController.togglePlayback()
+        }
+    }
+
+    fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+
+    fun skipToNext() = playbackController.skipToNext()
+
+    fun skipToPrevious() = playbackController.skipToPrevious()
 
     override fun onCleared() {
         onAppBackgrounded()

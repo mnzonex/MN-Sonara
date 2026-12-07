@@ -1,6 +1,7 @@
 package com.mnzonex.sonara.data.scanner
 
 import android.content.ContentUris
+import androidx.core.net.toUri
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
@@ -73,7 +74,7 @@ class MediaStoreLocalAudioScanner(context: Context) {
                     val albumId = result.getLong(albumIdColumn)
                     val mediaUri = ContentUris.withAppendedId(audioCollection, mediaId)
                     val artworkUri = albumId.takeIf { it > 0L }?.let {
-                        Uri.parse("content://media/external/audio/albumart/$it").toString()
+                        "content://media/external/audio/albumart/$it".toUri().toString()
                     }
 
                     add(

@@ -1,6 +1,7 @@
 package com.mnzonex.sonara.feature.home
 
 import com.mnzonex.sonara.core.player.PlaybackController
+import com.mnzonex.sonara.core.player.PlaybackSnapshot
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.domain.repository.LocalMusicRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -9,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -29,7 +32,8 @@ class HomeViewModelTest {
     fun grantedAccessLoadsCachedLibraryAndRefreshes() = runTest(mainDispatcherRule.dispatcher) {
         val track = sampleTrack()
         val repository = FakeLocalMusicRepository(initialTracks = listOf(track))
-        val viewModel = HomeViewModel(repository, FakePlaybackController())
+        val playback = FakePlaybackController()
+        val viewModel = HomeViewModel(repository, playback)
         runCurrent()
 
         viewModel.onAppForegroundedWithAudioAccess()
@@ -40,6 +44,7 @@ class HomeViewModelTest {
         assertEquals(listOf(track), viewModel.uiState.value.tracks)
         assertFalse(viewModel.uiState.value.isScanning)
         assertNull(viewModel.uiState.value.message)
+        assertEquals(1, playback.connectCalls)
     }
 
     @Test
@@ -133,15 +138,133 @@ class HomeViewModelTest {
         assertEquals(0, repository.scanCalls)
     }
 
-    private fun sampleTrack() = Track(
-        id = "100",
-        title = "Test Song",
+    @Test
+    fun selectedTrackButtonTogglesPlaybackAndOtherTrackStartsNewQueue() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val first = sampleTrack()
+            val second = sampleTrack(id = "101", title = "Second Song")
+            val repository = FakeLocalMusicRepository(initialTracks = listOf(first, second))
+            val playback = FakePlaybackController()
+            val viewModel = HomeViewModel(repository, playback)
+            runCurrent()
+
+            viewModel.onAppForegroundedWithAudioAccess()
+            advanceUntilIdle()
+            viewModel.play(first)
+
+            assertEquals(1, playback.queueStartCalls)
+            assertTrue(playback.playbackState.value.isPlaying)
+
+            viewModel.togglePlayback(first)
+            assertFalse(playback.playbackState.value.isPlaying)
+            assertEquals(1, playback.queueStartCalls)
+
+            viewModel.togglePlayback(first)
+            assertTrue(playback.playbackState.value.isPlaying)
+            assertEquals(1, playback.queueStartCalls)
+
+            viewModel.togglePlayback(second)
+            assertEquals(2, playback.queueStartCalls)
+            assertEquals(second.id, playback.playbackState.value.currentTrackId)
+            assertTrue(playback.playbackState.value.isPlaying)
+        }
+
+    @Test
+    fun playbackFailureShowsUsefulFallbackMessage() = runTest(mainDispatcherRule.dispatcher) {
+        val track = sampleTrack()
+        val playback = FakePlaybackController().apply {
+            nextError = IllegalStateException("Unsupported audio encoding")
+        }
+        val viewModel = HomeViewModel(
+            FakeLocalMusicRepository(initialTracks = listOf(track)),
+            playback
+        )
+        runCurrent()
+
+        viewModel.play(track)
+
+        assertTrue(viewModel.uiState.value.message.orEmpty().contains("Unsupported audio encoding"))
+        assertFalse(playback.playbackState.value.isPlaying)
+        assertFalse(playback.playbackState.value.isBuffering)
+    }
+
+    @Test
+    fun tappingFailedTrackAgainRetriesPlaybackInsteadOfTogglingDeadPlayer() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val track = sampleTrack()
+            val playback = FakePlaybackController().apply {
+                nextError = IllegalStateException("Unsupported audio encoding")
+            }
+            val viewModel = HomeViewModel(
+                FakeLocalMusicRepository(initialTracks = listOf(track)),
+                playback
+            )
+            runCurrent()
+
+            viewModel.play(track)
+            assertEquals(1, playback.queueStartCalls)
+            assertTrue(viewModel.uiState.value.message.orEmpty().contains("Unsupported audio encoding"))
+            assertFalse(playback.playbackState.value.isPlaying)
+
+            viewModel.togglePlayback(track)
+
+            assertEquals(2, playback.queueStartCalls)
+            assertTrue(playback.playbackState.value.isPlaying)
+            assertNull(viewModel.uiState.value.message)
+            assertNull(playback.playbackState.value.errorMessage)
+        }
+
+    @Test
+    fun nowPlayingPlayActionRetriesCurrentFailedTrack() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val track = sampleTrack()
+            val playback = FakePlaybackController().apply {
+                nextError = IllegalStateException("Decoder unavailable")
+            }
+            val viewModel = HomeViewModel(
+                FakeLocalMusicRepository(initialTracks = listOf(track)),
+                playback
+            )
+            runCurrent()
+
+            viewModel.play(track)
+            viewModel.toggleCurrentPlayback()
+
+            assertEquals(2, playback.queueStartCalls)
+            assertTrue(playback.playbackState.value.isPlaying)
+            assertNull(viewModel.uiState.value.message)
+        }
+
+    @Test
+    fun playerTransportActionsAreForwardedToPlaybackController() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val playback = FakePlaybackController()
+            val viewModel = HomeViewModel(
+                FakeLocalMusicRepository(initialTracks = listOf(sampleTrack())),
+                playback
+            )
+
+            viewModel.seekTo(14_500L)
+            viewModel.skipToPrevious()
+            viewModel.skipToNext()
+
+            assertEquals(14_500L, playback.lastSeekPosition)
+            assertEquals(1, playback.previousCalls)
+            assertEquals(1, playback.nextCalls)
+        }
+
+    private fun sampleTrack(
+        id: String = "100",
+        title: String = "Test Song"
+    ) = Track(
+        id = id,
+        title = title,
         artist = "Test Artist",
         album = "Test Album",
         durationMs = 120_000L,
         sourceId = "local",
         isLocal = true,
-        playbackUri = "content://media/external/audio/media/100"
+        playbackUri = "content://media/external/audio/media/$id"
     )
 
     private class FakeLocalMusicRepository(
@@ -170,11 +293,66 @@ class HomeViewModelTest {
     }
 
     private class FakePlaybackController : PlaybackController {
+        private val mutablePlaybackState = MutableStateFlow(PlaybackSnapshot())
+        override val playbackState = mutablePlaybackState.asStateFlow()
+        var connectCalls = 0
+            private set
+        var queueStartCalls = 0
+            private set
+        var nextError: Throwable? = null
+        var lastSeekPosition = -1L
+            private set
+        var nextCalls = 0
+            private set
+        var previousCalls = 0
+            private set
+
+        override fun connect() {
+            connectCalls += 1
+        }
+
         override fun playQueue(
             tracks: List<Track>,
             selectedIndex: Int,
             onError: (Throwable) -> Unit
-        ) = Unit
+        ) {
+            queueStartCalls += 1
+            val error = nextError
+            nextError = null
+            if (error != null) {
+                mutablePlaybackState.value = PlaybackSnapshot(
+                    currentTrackId = tracks.getOrNull(selectedIndex)?.id,
+                    errorMessage = error.message
+                )
+                onError(error)
+                return
+            }
+            val selectedTrack = tracks.getOrNull(selectedIndex) ?: return
+            mutablePlaybackState.value = PlaybackSnapshot(
+                currentTrackId = selectedTrack.id,
+                title = selectedTrack.title,
+                artist = selectedTrack.artist,
+                isPlaying = true
+            )
+        }
+
+        override fun togglePlayback() {
+            mutablePlaybackState.update {
+                it.copy(isPlaying = !it.isPlaying, isBuffering = false)
+            }
+        }
+
+        override fun seekTo(positionMs: Long) {
+            lastSeekPosition = positionMs
+        }
+
+        override fun skipToNext() {
+            nextCalls += 1
+        }
+
+        override fun skipToPrevious() {
+            previousCalls += 1
+        }
 
         override fun release() = Unit
     }

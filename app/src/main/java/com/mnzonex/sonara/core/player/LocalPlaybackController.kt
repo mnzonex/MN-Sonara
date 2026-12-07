@@ -2,9 +2,9 @@ package com.mnzonex.sonara.core.player
 
 import android.content.ComponentName
 import android.content.Context
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -14,43 +14,191 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.mnzonex.sonara.domain.model.Track
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.Executor
 
 /**
  * Connects UI actions to the single ExoPlayer owned by SonaraPlaybackService.
- * Compose screens never create or own a player instance.
+ * Queue preparation happens off the main thread; MediaController calls and
+ * Player callbacks remain on the main thread.
  */
 class LocalPlaybackController(context: Context) : PlaybackController {
     private val appContext = context.applicationContext
+    private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainExecutor = Executor { command ->
         Handler(Looper.getMainLooper()).post(command)
         Unit
     }
 
+    private val _playbackState = MutableStateFlow(PlaybackSnapshot())
+    override val playbackState = _playbackState.asStateFlow()
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var attachedController: MediaController? = null
     private var playerListener: Player.Listener? = null
+    private var progressJob: Job? = null
     @Volatile private var playbackErrorHandler: ((Throwable) -> Unit)? = null
+    @Volatile private var requestGeneration = 0L
+    @Volatile private var desiredPlayWhenReady = false
+
+    override fun connect() {
+        val future = getOrCreateControllerFuture()
+        future.addListener({
+            try {
+                attachPlayerListener(future.get())
+            } catch (_: Exception) {
+                synchronized(this) {
+                    if (controllerFuture === future) controllerFuture = null
+                }
+                // Reconnecting to restore notification/session state is best-effort.
+            }
+        }, mainExecutor)
+    }
 
     override fun playQueue(
         tracks: List<Track>,
         selectedIndex: Int,
         onError: (Throwable) -> Unit
     ) {
-        playbackErrorHandler = onError
-
         val selectedTrack = tracks.getOrNull(selectedIndex)
-        if (selectedTrack?.playbackUri.isNullOrBlank()) {
+        if (selectedTrack == null || selectedTrack.playbackUri.isNullOrBlank()) {
             onError(IllegalStateException("This song is no longer available on the device."))
             return
         }
 
-        val mediaItems = mutableListOf<MediaItem>()
+        val request = synchronized(this) {
+            requestGeneration += 1
+            requestGeneration
+        }
+        desiredPlayWhenReady = true
+        playbackErrorHandler = onError
+        _playbackState.value = PlaybackSnapshot(
+            currentTrackId = selectedTrack.id,
+            title = selectedTrack.title,
+            artist = selectedTrack.artist,
+            album = selectedTrack.album,
+            artworkUri = selectedTrack.artworkUri,
+            sourceUri = selectedTrack.playbackUri,
+            isBuffering = true,
+            durationMs = selectedTrack.durationMs?.coerceAtLeast(0L) ?: 0L
+        )
+
+        workerScope.launch {
+            try {
+                val (mediaItems, queueStartIndex) = buildQueue(tracks, selectedIndex)
+                if (!isLatestRequest(request)) return@launch
+
+                if (mediaItems.isEmpty() || queueStartIndex < 0) {
+                    throw IllegalStateException("No playable local tracks are available.")
+                }
+
+                val future = getOrCreateControllerFuture()
+                future.addListener({
+                    if (!isLatestRequest(request)) return@addListener
+                    try {
+                        val controller = future.get()
+                        attachPlayerListener(controller)
+                        controller.setMediaItems(mediaItems, queueStartIndex, C.TIME_UNSET)
+                        controller.prepare()
+                        if (desiredPlayWhenReady) {
+                            controller.play()
+                        } else {
+                            controller.pause()
+                        }
+                        syncPlaybackState(controller)
+                    } catch (error: Exception) {
+                        synchronized(this) {
+                            if (controllerFuture === future) controllerFuture = null
+                        }
+                        reportPlaybackError(error.cause ?: error, request)
+                    }
+                }, mainExecutor)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                reportPlaybackError(error, request)
+            }
+        }
+    }
+
+    override fun togglePlayback() {
+        val controller = attachedController
+        if (controller == null) {
+            // This also handles a tap during the short MediaController connection window.
+            desiredPlayWhenReady = !(playbackState.value.isPlaying || playbackState.value.isBuffering)
+            connect()
+            return
+        }
+
+        val playbackIsActive = controller.isPlaying ||
+            (controller.playWhenReady && controller.playbackState != Player.STATE_ENDED)
+        desiredPlayWhenReady = !playbackIsActive
+        if (desiredPlayWhenReady) {
+            if (controller.playbackState == Player.STATE_ENDED) {
+                controller.seekToDefaultPosition()
+            }
+            controller.play()
+        } else {
+            controller.pause()
+        }
+        syncPlaybackState(controller)
+    }
+
+    override fun seekTo(positionMs: Long) {
+        val controller = attachedController ?: return
+        val requested = positionMs.coerceAtLeast(0L)
+        val duration = controller.duration
+        val bounded = if (duration != C.TIME_UNSET && duration > 0L) {
+            requested.coerceAtMost(duration)
+        } else {
+            requested
+        }
+        runCatching { controller.seekTo(bounded) }
+            .onFailure { reportControlError(it) }
+        syncPlaybackState(controller)
+    }
+
+    override fun skipToNext() {
+        val controller = attachedController ?: return
+        runCatching {
+            if (controller.hasNextMediaItem()) controller.seekToNextMediaItem()
+        }.onFailure { reportControlError(it) }
+    }
+
+    override fun skipToPrevious() {
+        val controller = attachedController ?: return
+        runCatching {
+            if (controller.currentPosition > 3_000L || !controller.hasPreviousMediaItem()) {
+                controller.seekTo(0L)
+            } else {
+                controller.seekToPreviousMediaItem()
+            }
+        }.onFailure { reportControlError(it) }
+    }
+
+    private fun buildQueue(
+        tracks: List<Track>,
+        selectedIndex: Int
+    ): Pair<List<MediaItem>, Int> {
+        val mediaItems = ArrayList<MediaItem>(tracks.size)
         var queueStartIndex = -1
 
         tracks.forEachIndexed { index, track ->
             val playbackUri = track.playbackUri ?: return@forEachIndexed
-            val uri = Uri.parse(playbackUri)
+            val uri = runCatching { playbackUri.toUri() }.getOrNull()
+                ?: return@forEachIndexed
             if (uri.scheme.isNullOrBlank()) return@forEachIndexed
             if (index == selectedIndex) queueStartIndex = mediaItems.size
 
@@ -58,7 +206,7 @@ class LocalPlaybackController(context: Context) : PlaybackController {
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
-                .setArtworkUri(track.artworkUri?.let(Uri::parse))
+                .setArtworkUri(track.artworkUri?.let { runCatching { it.toUri() }.getOrNull() })
                 .build()
 
             mediaItems += MediaItem.Builder()
@@ -68,37 +216,37 @@ class LocalPlaybackController(context: Context) : PlaybackController {
                 .build()
         }
 
-        if (mediaItems.isEmpty() || queueStartIndex < 0) {
-            onError(IllegalStateException("No playable local tracks are available."))
-            return
-        }
-
-        val future = getOrCreateControllerFuture()
-        future.addListener({
-            try {
-                val controller = future.get()
-                attachPlayerErrorListener(controller)
-                controller.setMediaItems(mediaItems, queueStartIndex, C.TIME_UNSET)
-                controller.prepare()
-                controller.play()
-            } catch (error: Exception) {
-                synchronized(this) {
-                    if (controllerFuture === future) controllerFuture = null
-                }
-                onError(error.cause ?: error)
-            }
-        }, mainExecutor)
+        return mediaItems to queueStartIndex
     }
 
-    private fun attachPlayerErrorListener(controller: MediaController) {
-        if (attachedController === controller) return
+    private fun attachPlayerListener(controller: MediaController) {
+        if (attachedController === controller) {
+            syncPlaybackState(controller)
+            return
+        }
 
         attachedController?.let { oldController ->
             playerListener?.let(oldController::removeListener)
         }
 
         val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                syncPlaybackState(player)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
+                desiredPlayWhenReady = false
+                runCatching { controller.pause() }
+                progressJob?.cancel()
+                progressJob = null
+                _playbackState.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        errorMessage = error.message?.takeIf(String::isNotBlank)
+                            ?: "Playback stopped because this audio could not be played."
+                    )
+                }
                 playbackErrorHandler?.invoke(error)
             }
         }
@@ -106,7 +254,87 @@ class LocalPlaybackController(context: Context) : PlaybackController {
         attachedController = controller
         playerListener = listener
         controller.addListener(listener)
+        syncPlaybackState(controller)
     }
+
+    private fun syncPlaybackState(player: Player) {
+        val mediaItem = player.currentMediaItem
+        val metadata = player.mediaMetadata
+        val newTrackId = mediaItem?.mediaId?.takeIf(String::isNotBlank)
+        val duration = player.duration
+            .takeIf { it != C.TIME_UNSET && it >= 0L }
+            ?: 0L
+
+        _playbackState.update { current ->
+            PlaybackSnapshot(
+                currentTrackId = newTrackId,
+                title = metadata.title?.toString()?.takeIf(String::isNotBlank),
+                artist = metadata.artist?.toString()?.takeIf(String::isNotBlank),
+                album = metadata.albumTitle?.toString()?.takeIf(String::isNotBlank),
+                artworkUri = metadata.artworkUri?.toString(),
+                sourceUri = mediaItem?.localConfiguration?.uri?.toString(),
+                isPlaying = player.isPlaying,
+                isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                positionMs = player.currentPosition.coerceAtLeast(0L),
+                durationMs = duration,
+                currentIndex = player.currentMediaItemIndex,
+                queueSize = player.mediaItemCount,
+                errorMessage = if (player.isPlaying || player.playbackState == Player.STATE_BUFFERING) {
+                    null
+                } else {
+                    current.errorMessage.takeIf { current.currentTrackId == newTrackId }
+                }
+            )
+        }
+        updateProgressLoop(player)
+    }
+
+    private fun updateProgressLoop(player: Player) {
+        if (player.isPlaying) {
+            if (progressJob?.isActive != true) {
+                progressJob = uiScope.launch {
+                    while (isActive && attachedController === player) {
+                        delay(500L)
+                        if (attachedController !== player) break
+                        val duration = player.duration
+                            .takeIf { it != C.TIME_UNSET && it >= 0L }
+                            ?: 0L
+                        _playbackState.update {
+                            it.copy(
+                                positionMs = player.currentPosition.coerceAtLeast(0L),
+                                durationMs = duration
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            progressJob?.cancel()
+            progressJob = null
+        }
+    }
+
+    private fun reportPlaybackError(error: Throwable, request: Long) {
+        if (!isLatestRequest(request)) return
+        val message = error.message?.takeIf(String::isNotBlank)
+            ?: "Playback could not be started. Try another audio file."
+        progressJob?.cancel()
+        progressJob = null
+        _playbackState.update {
+            it.copy(isPlaying = false, isBuffering = false, errorMessage = message)
+        }
+        playbackErrorHandler?.invoke(error)
+    }
+
+    private fun reportControlError(error: Throwable) {
+        val message = error.message?.takeIf(String::isNotBlank)
+            ?: "That playback control is temporarily unavailable."
+        _playbackState.update { it.copy(errorMessage = message) }
+    }
+
+    @Synchronized
+    private fun isLatestRequest(request: Long): Boolean =
+        requestGeneration == request
 
     @Synchronized
     private fun getOrCreateControllerFuture(): ListenableFuture<MediaController> {
@@ -125,6 +353,13 @@ class LocalPlaybackController(context: Context) : PlaybackController {
 
     @Synchronized
     override fun release() {
+        requestGeneration += 1
+        desiredPlayWhenReady = false
+        progressJob?.cancel()
+        progressJob = null
+        workerScope.cancel()
+        uiScope.cancel()
+
         attachedController?.let { controller ->
             playerListener?.let(controller::removeListener)
         }
@@ -134,5 +369,6 @@ class LocalPlaybackController(context: Context) : PlaybackController {
 
         controllerFuture?.let(MediaController::releaseFuture)
         controllerFuture = null
+        _playbackState.value = PlaybackSnapshot()
     }
 }
