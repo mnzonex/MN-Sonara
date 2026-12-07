@@ -5,11 +5,28 @@
 1. Gradle dependency/configuration and Kotlin compilation.
 2. Local JVM unit tests for entity mapping and HomeViewModel sync/error behavior.
 3. Android lint.
-4. Debug APK assembly.
-5. Minified release APK assembly to catch R8/resource-shrinking issues.
-6. Android API 35 emulator smoke test for app launch and the home/library screen.
+4. Instrumentation smoke-test source compilation.
+5. Debug APK assembly.
+6. Minified release APK assembly to catch R8/resource-shrinking issues.
 
-## Manual physical-device gates
+CI does not start a hosted Android emulator. The instrumentation test can be run against a connected physical phone with USB debugging enabled.
+
+## Physical-device smoke test
+
+1. Install the debug APK and launch Sonara.
+2. Confirm the first-launch audio permission prompt appears; grant it.
+3. Confirm local songs load automatically without a scan button.
+4. Force-close and reopen the app. Confirm the cached library appears while refresh runs.
+5. Put Sonara in the background and return. Confirm the library refreshes.
+6. Add a supported audio file while Sonara is open; wait for Android MediaStore to index it and confirm it appears.
+7. Remove a test audio file and confirm it disappears after the index updates.
+8. Play a track. Confirm audio starts, then pause/resume from the notification or lock screen.
+9. Unplug wired headphones or disconnect Bluetooth and confirm playback pauses.
+10. Deny/revoke audio permission and confirm the library is hidden without a crash; allow access again in Settings and reopen.
+11. Check an empty library and a larger library.
+12. Save a logcat capture if any step fails.
+
+## Detailed physical-device gates
 
 ### Install and permissions
 - Fresh install and first-launch audio permission prompt.
@@ -44,4 +61,4 @@
 
 ## Known limits
 
-CI cannot verify the actual music files, vendor-specific MediaStore behavior, Bluetooth routing, notification UI, or audio focus behavior on the user's handset. Those require the physical-device pass above.
+JVM tests and source compilation do not prove real device behavior. The handset pass is required to verify actual MediaStore contents, vendor-specific permission behavior, Bluetooth routing, notification UI and audio focus.

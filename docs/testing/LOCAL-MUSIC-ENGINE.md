@@ -6,8 +6,9 @@ This milestone uses Android MediaStore, Room, lifecycle-aware permission handlin
 
 - Mapper unit tests verify MediaStore entity to domain-model conversion.
 - HomeViewModel unit tests cover successful loading, retained cache after scan errors, permission revocation, refresh events arriving during an active scan, observer shutdown in the background, and denied-permission state.
-- Compose instrumentation smoke test launches MainActivity on an Android emulator and verifies the home/library UI appears.
-- CI runs unit tests, Android lint, debug APK build, minified release APK build, and emulator smoke tests.
+- Compose instrumentation smoke-test source is compiled in CI.
+- CI runs unit tests, Android lint, instrumentation-test source compilation, debug APK build and minified release APK build.
+- CI does not boot a hosted emulator; install and playback smoke tests are performed on a physical phone.
 
 ## Manual device verification
 

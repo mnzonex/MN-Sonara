@@ -64,21 +64,21 @@ AI inference is not part of the Android APK. Any future AI functionality belongs
 - feature — Compose screens and ViewModels.
 - source/api — catalogue and playback-source contracts.
 
-## Build
+## Build and verify
 
 Open the repository root in Android Studio with JDK 17 and Android SDK 36. The committed Gradle Wrapper is used for sync and command-line builds. On Windows:
 
 ```powershell
-.\\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+.\\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:compileDebugAndroidTestKotlin :app:assembleDebug :app:assembleRelease
 ```
 
-With an Android emulator or connected device running, execute the instrumentation smoke test:
+To run the instrumentation launch test on a connected physical Android phone with USB debugging enabled:
 
 ```powershell
 .\\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-The same verification is run in GitHub Actions. The generated debug APK is available from the workflow artifact while it is retained.
+GitHub Actions runs unit tests, lint, instrumentation-test source compilation and debug/release APK builds. It does not boot a hosted emulator. Actual installation, permission, media scanning and playback checks are performed on a physical phone. The debug APK is uploaded as a workflow artifact while it is retained.
 
 ## Signing
 
