@@ -1,0 +1,34 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+
+# Local signing material — NEVER COMMIT
+signing.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+secrets/
+**/secrets/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Reports and temporary files
+**/reports/
+**/tmp/
+*.log
+
+# Keep Room schema history under version control
+!app/schemas/
