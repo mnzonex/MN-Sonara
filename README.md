@@ -271,9 +271,19 @@ Any APK-size claim must be measured from a release build and reported with its A
 3. Allow Gradle to sync.
 4. Run the `app` configuration on an emulator or physical Android device.
 
+### Prepare the Gradle Wrapper
+
+The repository pins Gradle 9.1.0 in `gradle/wrapper/gradle-wrapper.properties`. The wrapper scripts and wrapper JAR must be generated once with a local Gradle installation, then committed:
+
+```powershell
+.\\scripts\\setup-gradle-wrapper.ps1
+```
+
+This creates `gradlew`, `gradlew.bat`, and `gradle/wrapper/gradle-wrapper.jar`. Keep the generated wrapper files in Git so every developer and release build uses the same Gradle version.
+
 ### Command-line build
 
-After the Gradle wrapper has been generated/checked in:
+After the wrapper files have been generated and committed:
 
 ```powershell
 # Windows
