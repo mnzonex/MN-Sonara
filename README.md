@@ -273,7 +273,7 @@ Any APK-size claim must be measured from a release build and reported with its A
 
 ### Prepare the Gradle Wrapper
 
-The repository pins Gradle 9.1.0 in `gradle/wrapper/gradle-wrapper.properties`. The wrapper scripts and wrapper JAR must be generated once with a local Gradle installation, then committed:
+The repository pins Gradle 9.3.1 in `gradle/wrapper/gradle-wrapper.properties`. The wrapper scripts and wrapper JAR must be generated once with a local Gradle installation, then committed:
 
 ```powershell
 .\\scripts\\setup-gradle-wrapper.ps1
