@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -25,7 +26,9 @@ class HomeViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
     private var scanJob: Job? = null
+    private var mediaObserverJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -35,8 +38,34 @@ class HomeViewModel(
         }
     }
 
-    fun scanLocalMusic() {
+    fun onAppForegroundedWithAudioAccess() {
+        if (mediaObserverJob?.isActive != true) {
+            mediaObserverJob = viewModelScope.launch {
+                localMusicRepository.observeMediaChanges()
+                    .debounce(650L)
+                    .collect { refreshLocalLibrary() }
+            }
+        }
+        refreshLocalLibrary()
+    }
+
+    fun onAppBackgrounded() {
+        mediaObserverJob?.cancel()
+        mediaObserverJob = null
+    }
+
+    fun onAudioAccessDenied() {
+        _uiState.update {
+            it.copy(
+                isScanning = false,
+                message = "Sonara needs access to audio on this device to show your music. You can allow it when asked again."
+            )
+        }
+    }
+
+    private fun refreshLocalLibrary() {
         if (scanJob?.isActive == true) return
+
         scanJob = viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, message = null) }
             try {
@@ -45,9 +74,9 @@ class HomeViewModel(
                     it.copy(
                         isScanning = false,
                         message = if (count == 0) {
-                            "No music files were found on this device."
+                            "No music found yet. Add songs to your device and Sonara will find them automatically."
                         } else {
-                            "Found $count tracks on this device."
+                            null
                         }
                     )
                 }
@@ -55,14 +84,14 @@ class HomeViewModel(
                 _uiState.update {
                     it.copy(
                         isScanning = false,
-                        message = "Allow audio access to scan music on this device."
+                        message = "Audio access is needed to show music from this device."
                     )
                 }
             } catch (_: Exception) {
                 _uiState.update {
                     it.copy(
                         isScanning = false,
-                        message = "The music library could not be scanned. Please try again."
+                        message = "Your music library could not be refreshed. Sonara will try again next time."
                     )
                 }
             }
@@ -80,6 +109,7 @@ class HomeViewModel(
     }
 
     override fun onCleared() {
+        onAppBackgrounded()
         playbackController.release()
         super.onCleared()
     }

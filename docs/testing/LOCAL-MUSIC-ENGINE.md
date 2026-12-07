@@ -1,31 +1,34 @@
-# Local Music Engine — first verification pass
+# Local Music Engine — automatic sync verification
 
-This milestone adds a local-only MediaStore scanner, a Room metadata snapshot, and queue handoff to the existing MediaSessionService.
+This milestone uses Android MediaStore, Room, lifecycle-aware permission handling and a foreground ContentObserver. It does not require a manual scan action.
 
 ## Automated checks
 
-- `:app:testDebugUnitTest` verifies the MediaStore-entity to domain-model mapping.
-- `:app:assembleDebug` verifies Android source, Compose, Room/KSP, and Media3 integration through GitHub Actions.
+- testDebugUnitTest verifies MediaStore row to domain mapping.
+- assembleDebug verifies Kotlin, Compose, Room/KSP and Media3 integration through GitHub Actions.
 
-## Manual device checks
+## Manual device verification
 
-Run these on an Android 8.0+ device. Prefer a lower-end physical device for the first pass.
+Run on Android 8.0+ devices, including a lower-end physical phone.
 
-1. Install the debug APK and open Sonara.
-2. Tap **Scan device**. On Android 13+, grant **Music and audio** access. On Android 8.0–12L, grant the legacy media read permission requested by Android.
-3. Confirm that audio tracks appear with title, artist, album (when available), and duration.
-4. Tap a track and verify that playback starts.
-5. Start a track, leave Sonara, lock the screen, and verify that playback continues.
-6. Use the Android media notification and a connected headset/Bluetooth control to pause or resume and skip.
-7. Add or remove an audio file on the device, scan again, and verify that the Room snapshot matches the current MediaStore result.
-8. Deny the permission and verify that Sonara explains why scanning is unavailable instead of crashing.
-9. Test a device with no indexed music and verify the empty-library state.
+1. Install the debug APK and open Sonara. Android shows the audio permission prompt on first launch (not during installation).
+2. Grant audio access. Sonara should automatically load the device's indexed music without a scan button.
+3. Close and reopen Sonara. The Room cache should appear immediately while MediaStore refreshes in the background.
+4. Send Sonara to the background and return to it. The library should refresh automatically.
+5. Add or remove a music file while Sonara is foregrounded. After Android indexes the file, the list should update without user action.
+6. Deny audio access. Sonara should show a friendly explanation, remain usable without crashing, and request access again on a later foreground entry.
+7. Revoke audio access in Android Settings while Sonara is backgrounded, then return. Sonara should request access and stop showing stale library items if access remains denied.
+8. Test an empty device and confirm the empty-library message is shown after discovery completes.
+9. Tap a track and verify that playback starts. Test lock-screen/notification controls separately.
 
-## Scope and known limits
+## Implementation details
 
-- The scanner reads user-visible audio rows from MediaStore and does not request `MANAGE_EXTERNAL_STORAGE`.
-- Files are not copied or uploaded. Sonara stores metadata and content URIs locally.
-- The library currently refreshes when the user taps **Scan device**; a background observer and incremental scan are not part of this milestone.
-- Selecting a track sends the current local library as a playback queue to the existing MediaSessionService.
-- Queue restoration after process death, playback progress persistence, favourites, playlists, and advanced player UI remain future work.
-- MediaStore may not index every file format or folder immediately. An empty scan does not prove there are no audio files anywhere on the device.
+- The permission is READ_MEDIA_AUDIO on Android 13+ and READ_EXTERNAL_STORAGE on Android 8.0–12L.
+- A LifecycleEventObserver handles foreground/background transitions. Permission requests are not repeated while the same permission dialog is being dismissed.
+- MediaStore queries run on Dispatchers.IO.
+- Room is the persistent metadata cache; UI observes its Flow so cached tracks can render before a refresh finishes.
+- A conflated ContentObserver signal is debounced before a refresh, avoiding a full query for every rapid media-index notification.
+- The observer is cancelled when Sonara leaves the foreground.
+- No MANAGE_EXTERNAL_STORAGE permission is requested. Audio bytes are not copied or uploaded.
+
+Android may stop displaying a permission dialog after repeated denials. In that case, the user must enable Music and audio access for Sonara in Android Settings.

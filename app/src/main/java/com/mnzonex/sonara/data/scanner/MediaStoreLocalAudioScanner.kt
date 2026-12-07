@@ -2,16 +2,26 @@ package com.mnzonex.sonara.data.scanner
 
 import android.content.ContentUris
 import android.content.Context
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import com.mnzonex.sonara.core.database.LocalTrackEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.awaitClose
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 
 /**
- * Reads audio metadata from Android MediaStore.
- * This uses the scoped MediaStore API and does not request all-files access.
+ * Reads the device's indexed audio library from MediaStore.
+ *
+ * MediaStore is the Android system media index. Sonara stores metadata and content URIs only;
+ * audio files are never copied into the app or uploaded to a server.
  */
 class MediaStoreLocalAudioScanner(context: Context) {
     private val resolver = context.applicationContext.contentResolver
@@ -64,6 +74,7 @@ class MediaStoreLocalAudioScanner(context: Context) {
                     val artworkUri = albumId.takeIf { it > 0L }?.let {
                         Uri.parse("content://media/external/audio/albumart/$it").toString()
                     }
+
                     add(
                         LocalTrackEntity(
                             mediaStoreId = mediaId.toString(),
@@ -80,6 +91,29 @@ class MediaStoreLocalAudioScanner(context: Context) {
             }
         }
     }
+
+    /**
+     * Emits a coalesced signal whenever Android's media index changes.
+     * This observer is active only while the app is in the foreground.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun observeChanges(): Flow<Unit> = callbackFlow {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                trySend(Unit)
+            }
+        }
+
+        resolver.registerContentObserver(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            true,
+            observer
+        )
+
+        awaitClose {
+            resolver.unregisterContentObserver(observer)
+        }
+    }.buffer(Channel.CONFLATED)
 
     private fun String.cleanMetadata(): String? =
         trim().takeIf { it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true) }

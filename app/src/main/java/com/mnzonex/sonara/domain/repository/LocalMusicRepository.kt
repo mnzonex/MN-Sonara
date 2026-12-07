@@ -6,4 +6,5 @@ import kotlinx.coroutines.flow.Flow
 interface LocalMusicRepository {
     fun observeLocalTracks(): Flow<List<Track>>
     suspend fun scanAndReplace(): Int
+    fun observeMediaChanges(): Flow<Unit>
 }

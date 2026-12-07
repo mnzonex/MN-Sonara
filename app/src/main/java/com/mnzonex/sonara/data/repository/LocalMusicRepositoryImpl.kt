@@ -20,4 +20,6 @@ class LocalMusicRepositoryImpl(
         dao.replaceAll(tracks)
         return tracks.size
     }
+
+    override fun observeMediaChanges(): Flow<Unit> = scanner.observeChanges()
 }

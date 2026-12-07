@@ -1,6 +1,7 @@
 package com.mnzonex.sonara.feature.home
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,16 +19,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +35,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mnzonex.sonara.R
 import java.util.Locale
 
@@ -42,6 +45,8 @@ import java.util.Locale
 fun HomeScreen(viewModel: HomeViewModel) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     val audioPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
@@ -49,27 +54,48 @@ fun HomeScreen(viewModel: HomeViewModel) {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
     }
-    var permissionMessage by remember { mutableStateOf<String?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            permissionMessage = null
-            viewModel.scanLocalMusic()
+            viewModel.onAppForegroundedWithAudioAccess()
         } else {
-            permissionMessage = "Audio access is needed to show music stored on this device."
+            viewModel.onAudioAccessDenied()
         }
     }
 
-    val startScan: () -> Unit = {
-        if (context.checkSelfPermission(audioPermission) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            permissionMessage = null
-            viewModel.scanLocalMusic()
-        } else {
-            permissionLauncher.launch(audioPermission)
+    DisposableEffect(lifecycleOwner, audioPermission) {
+        var requestAttemptedInThisForeground = false
+
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    val hasPermission = context.checkSelfPermission(audioPermission) ==
+                        PackageManager.PERMISSION_GRANTED
+
+                    if (hasPermission) {
+                        requestAttemptedInThisForeground = false
+                        viewModel.onAppForegroundedWithAudioAccess()
+                    } else if (!requestAttemptedInThisForeground) {
+                        requestAttemptedInThisForeground = true
+                        permissionLauncher.launch(audioPermission)
+                    }
+                }
+
+                Lifecycle.Event.ON_STOP -> {
+                    requestAttemptedInThisForeground = false
+                    viewModel.onAppBackgrounded()
+                }
+
+                else -> Unit
+            }
+        }
+
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.onAppBackgrounded()
         }
     }
 
@@ -140,51 +166,93 @@ fun HomeScreen(viewModel: HomeViewModel) {
                     fontSize = 13.sp
                 )
             }
-            Button(onClick = startScan, enabled = !state.isScanning) {
-                Text(if (state.isScanning) "Scanning…" else "Scan device")
+
+            if (state.isScanning) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        text = "Updating",
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
+                        fontSize = 12.sp
+                    )
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
-        permissionMessage?.let { message ->
-            Text(
-                text = message,
-                color = MaterialTheme.colorScheme.error,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 10.dp)
-            )
-        }
-        state.message?.let { message ->
-            Text(
-                text = message,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 10.dp)
-            )
-        }
 
         if (state.tracks.isEmpty()) {
             Column(
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = if (state.isScanning) "Looking for music…" else "Your library is empty",
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.height(7.dp))
-                Text(
-                    text = "Scan your device to find locally stored audio.",
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
-                    fontSize = 13.sp
-                )
+                when {
+                    state.isScanning -> {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "Finding your music",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    state.message != null -> {
+                        Text(
+                            text = "Your music is almost home",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = state.message.orEmpty(),
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp
+                        )
+                    }
+
+                    else -> {
+                        Text(
+                            text = "Your library is ready",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Sonara is looking for music on this device.",
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
+                            fontSize = 13.sp
+                        )
+                    }
+                }
             }
         } else {
+            state.message?.let { message ->
+                Text(
+                    text = message,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
+
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(state.tracks, key = { it.id }) { track ->
