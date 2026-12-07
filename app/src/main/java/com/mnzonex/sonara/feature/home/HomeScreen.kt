@@ -53,15 +53,21 @@ import com.mnzonex.sonara.core.player.PlaybackSnapshot
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.feature.player.NowPlayingScreen
 import com.mnzonex.sonara.feature.player.TrackArtwork
+import com.mnzonex.sonara.feature.search.YouTubeMusicExplorer
+import com.mnzonex.sonara.source.youtube.YouTubeMusicCatalogProvider
 import java.util.Locale
 
 @Composable
-fun HomeScreen(viewModel: HomeViewModel) {
+fun HomeScreen(
+    viewModel: HomeViewModel,
+    youtubeMusicProvider: YouTubeMusicCatalogProvider? = null
+) {
     val state by viewModel.uiState.collectAsState()
     val playback by viewModel.playbackState.collectAsState()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var nowPlayingOpen by remember { mutableStateOf(false) }
+    var youtubeExplorerOpen by remember { mutableStateOf(false) }
 
     val audioPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -156,6 +162,12 @@ fun HomeScreen(viewModel: HomeViewModel) {
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.1.sp
             )
+            Spacer(Modifier.weight(1f))
+            if (youtubeMusicProvider != null) {
+                TextButton(onClick = { youtubeExplorerOpen = true }) {
+                    Text("Search music")
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(28.dp))
@@ -336,6 +348,15 @@ fun HomeScreen(viewModel: HomeViewModel) {
             onNext = viewModel::skipToNext,
             onSeekTo = viewModel::seekTo
         )
+    }
+
+    if (youtubeExplorerOpen) {
+        youtubeMusicProvider?.let { provider ->
+            YouTubeMusicExplorer(
+                provider = provider,
+                onDismiss = { youtubeExplorerOpen = false }
+            )
+        }
     }
 }
 

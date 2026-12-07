@@ -6,6 +6,7 @@ import com.mnzonex.sonara.core.player.LocalPlaybackController
 import com.mnzonex.sonara.data.repository.LocalMusicRepositoryImpl
 import com.mnzonex.sonara.data.scanner.MediaStoreLocalAudioScanner
 import com.mnzonex.sonara.domain.repository.LocalMusicRepository
+import com.mnzonex.sonara.source.youtube.YouTubeMusicModule
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -15,6 +16,14 @@ class AppContainer(context: Context) {
         dao = database.localTrackDao(),
         scanner = MediaStoreLocalAudioScanner(appContext)
     )
+
+    private val youtubeMusicModule = YouTubeMusicModule()
+
+    /** YouTube Music catalogue API used by Search, Album, Artist and Lyrics screens. */
+    val youtubeMusic = youtubeMusicModule.music
+
+    /** Adapter for Sonara's shared catalogue-provider registry. */
+    val youtubeMusicCatalogProvider = youtubeMusicModule.catalogProvider
 
     fun createPlaybackController(): LocalPlaybackController =
         LocalPlaybackController(appContext)

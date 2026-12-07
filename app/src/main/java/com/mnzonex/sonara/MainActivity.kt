@@ -19,7 +19,10 @@ class MainActivity : ComponentActivity() {
                 factory = HomeViewModelFactory(appContainer)
             )
             SonaraTheme {
-                HomeScreen(viewModel = homeViewModel)
+                HomeScreen(
+                    viewModel = homeViewModel,
+                    youtubeMusicProvider = appContainer.youtubeMusicCatalogProvider
+                )
             }
         }
     }
