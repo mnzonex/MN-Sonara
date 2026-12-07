@@ -8,5 +8,6 @@ data class Track(
     val artworkUri: String? = null,
     val durationMs: Long? = null,
     val sourceId: String,
-    val isLocal: Boolean
+    val isLocal: Boolean,
+    val playbackUri: String? = null
 )

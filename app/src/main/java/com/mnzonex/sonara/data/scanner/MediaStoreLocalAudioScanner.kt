@@ -1,0 +1,86 @@
+package com.mnzonex.sonara.data.scanner
+
+import android.content.ContentUris
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import com.mnzonex.sonara.core.database.LocalTrackEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Reads audio metadata from Android MediaStore.
+ * This uses the scoped MediaStore API and does not request all-files access.
+ */
+class MediaStoreLocalAudioScanner(context: Context) {
+    private val resolver = context.applicationContext.contentResolver
+
+    suspend fun scan(): List<LocalTrackEntity> = withContext(Dispatchers.IO) {
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DATE_MODIFIED
+        )
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND " +
+            "${MediaStore.Audio.Media.DURATION} > 0 AND " +
+            "${MediaStore.Audio.Media.TITLE} IS NOT NULL"
+
+        val cursor = resolver.query(
+            collection,
+            projection,
+            selection,
+            null,
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+        ) ?: return@withContext emptyList()
+
+        cursor.use { result ->
+            val idColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val albumColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val durationColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val albumIdColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+            val modifiedColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+
+            buildList {
+                while (result.moveToNext()) {
+                    val mediaId = result.getLong(idColumn)
+                    val title = result.getString(titleColumn)?.cleanMetadata() ?: "Unknown title"
+                    val artist = result.getString(artistColumn)?.cleanMetadata() ?: "Unknown artist"
+                    val album = result.getString(albumColumn)?.cleanMetadata().orEmpty()
+                    val albumId = result.getLong(albumIdColumn)
+                    val mediaUri = ContentUris.withAppendedId(collection, mediaId)
+                    val artworkUri = albumId.takeIf { it > 0L }?.let {
+                        Uri.parse("content://media/external/audio/albumart/$it").toString()
+                    }
+                    add(
+                        LocalTrackEntity(
+                            mediaStoreId = mediaId.toString(),
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            durationMs = result.getLong(durationColumn),
+                            artworkUri = artworkUri,
+                            playbackUri = mediaUri.toString(),
+                            dateModifiedSeconds = result.getLong(modifiedColumn)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun String.cleanMetadata(): String? =
+        trim().takeIf { it.isNotEmpty() && !it.equals("<unknown>", ignoreCase = true) }
+}
