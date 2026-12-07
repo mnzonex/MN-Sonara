@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 
 data class HomeUiState(
     val tracks: List<Track> = emptyList(),
+    val hasAudioAccess: Boolean = false,
     val isScanning: Boolean = false,
     val message: String? = null
 )
@@ -39,6 +40,7 @@ class HomeViewModel(
     }
 
     fun onAppForegroundedWithAudioAccess() {
+        _uiState.update { it.copy(hasAudioAccess = true, message = null) }
         if (mediaObserverJob?.isActive != true) {
             mediaObserverJob = viewModelScope.launch {
                 localMusicRepository.observeMediaChanges()
@@ -57,6 +59,8 @@ class HomeViewModel(
     fun onAudioAccessDenied() {
         _uiState.update {
             it.copy(
+                tracks = emptyList(),
+                hasAudioAccess = false,
                 isScanning = false,
                 message = "Sonara needs access to audio on this device to show your music. You can allow it when asked again."
             )
@@ -83,6 +87,8 @@ class HomeViewModel(
             } catch (_: SecurityException) {
                 _uiState.update {
                     it.copy(
+                        tracks = emptyList(),
+                        hasAudioAccess = false,
                         isScanning = false,
                         message = "Audio access is needed to show music from this device."
                     )

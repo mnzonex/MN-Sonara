@@ -79,6 +79,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
                         viewModel.onAppForegroundedWithAudioAccess()
                     } else if (!requestAttemptedInThisForeground) {
                         requestAttemptedInThisForeground = true
+                        viewModel.onAudioAccessDenied()
                         permissionLauncher.launch(audioPermission)
                     }
                 }
@@ -161,7 +162,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
                     letterSpacing = 1.5.sp
                 )
                 Text(
-                    text = "${state.tracks.size} tracks",
+                    text = "${if (state.hasAudioAccess) state.tracks.size else 0} tracks",
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                     fontSize = 13.sp
                 )
@@ -187,7 +188,9 @@ fun HomeScreen(viewModel: HomeViewModel) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        if (state.tracks.isEmpty()) {
+        val visibleTracks = if (state.hasAudioAccess) state.tracks else emptyList()
+
+        if (visibleTracks.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,7 +258,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
                     .weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(state.tracks, key = { it.id }) { track ->
+                items(visibleTracks, key = { it.id }) { track ->
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(14.dp),
