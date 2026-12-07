@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -19,6 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
+import com.mnzonex.sonara.R
 
 @Composable
 fun HomeScreen() {
@@ -33,19 +36,12 @@ fun HomeScreen() {
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                modifier = Modifier.height(34.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary
-            ) {
-                Text(
-                    text = "s",
-                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            Image(
+                painter = painterResource(R.drawable.ic_sonara_mark),
+                contentDescription = "Sonara",
+                modifier = Modifier.size(34.dp),
+                contentScale = ContentScale.Fit
+            )
             Text(
                 text = "sonara",
                 modifier = Modifier.padding(start = 10.dp),
