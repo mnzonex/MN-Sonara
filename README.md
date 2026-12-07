@@ -57,8 +57,8 @@ Feature status is tracked here. A checked item means it has been implemented and
 | Minimal Compose home and navigation | Planned |
 | On-device audio library scan | Planned |
 | Search and browse provider interface | Planned |
-| ExoPlayer-based audio playback | Planned |
-| Background playback service | Planned |
+| Media3 playback session and local queue handoff | Implemented — first pass; device validation pending |
+| Background playback service foundation | Implemented — notification/device checks pending |
 | Media notification, lock-screen and headset controls | Planned |
 | Queue, repeat, shuffle and persistence | Planned |
 | Artwork loading and bounded image cache | Planned |
@@ -255,6 +255,10 @@ Performance priorities:
 - Profile on a lower-end physical Android phone as well as an emulator.
 
 Any APK-size claim must be measured from a release build and reported with its ABI and build configuration.
+
+## Local music engine
+
+The first local-library implementation reads indexed audio from Android MediaStore after the user grants the Android audio permission. Track metadata and content URIs are cached in Room; audio files are not copied or uploaded. The UI sends a local playback queue to the ExoPlayer instance owned by `SonaraPlaybackService`. The scanner currently runs on demand when the user taps **Scan device**. See [the local music engine test checklist](docs/testing/LOCAL-MUSIC-ENGINE.md).
 
 ## Build and development
 
