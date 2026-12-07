@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-$requiredGradleVersion = "9.1.0"
+$requiredGradleVersion = "9.3.1"
 
 if (-not (Get-Command gradle -ErrorAction SilentlyContinue)) {
     throw "Gradle is not installed or is not on PATH. Open the project in Android Studio or install Gradle, then rerun this script."
