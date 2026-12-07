@@ -26,13 +26,14 @@ import kotlinx.coroutines.withContext
 class MediaStoreLocalAudioScanner(context: Context) {
     private val resolver = context.applicationContext.contentResolver
 
-    suspend fun scan(): List<LocalTrackEntity> = withContext(Dispatchers.IO) {
-        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    private val audioCollection: Uri
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         } else {
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         }
 
+    suspend fun scan(): List<LocalTrackEntity> = withContext(Dispatchers.IO) {
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -47,12 +48,12 @@ class MediaStoreLocalAudioScanner(context: Context) {
             "${MediaStore.Audio.Media.TITLE} IS NOT NULL"
 
         val cursor = resolver.query(
-            collection,
+            audioCollection,
             projection,
             selection,
             null,
             "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
-        ) ?: return@withContext emptyList()
+        ) ?: throw IllegalStateException("MediaStore returned no cursor for the audio library.")
 
         cursor.use { result ->
             val idColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -70,7 +71,7 @@ class MediaStoreLocalAudioScanner(context: Context) {
                     val artist = result.getString(artistColumn)?.cleanMetadata() ?: "Unknown artist"
                     val album = result.getString(albumColumn)?.cleanMetadata().orEmpty()
                     val albumId = result.getLong(albumIdColumn)
-                    val mediaUri = ContentUris.withAppendedId(collection, mediaId)
+                    val mediaUri = ContentUris.withAppendedId(audioCollection, mediaId)
                     val artworkUri = albumId.takeIf { it > 0L }?.let {
                         Uri.parse("content://media/external/audio/albumart/$it").toString()
                     }
@@ -93,7 +94,7 @@ class MediaStoreLocalAudioScanner(context: Context) {
     }
 
     /**
-     * Emits a coalesced signal whenever Android's media index changes.
+     * Emits a coalesced signal whenever Android's indexed audio library changes.
      * This observer is active only while the app is in the foreground.
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -104,11 +105,7 @@ class MediaStoreLocalAudioScanner(context: Context) {
             }
         }
 
-        resolver.registerContentObserver(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            true,
-            observer
-        )
+        resolver.registerContentObserver(audioCollection, true, observer)
 
         awaitClose {
             resolver.unregisterContentObserver(observer)

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>Status:</strong> Automatic local music sync in progress · <strong>Platform:</strong> Android · <strong>Package:</strong> com.mnzonex.sonara
+  <strong>Status:</strong> Local library and playback foundation · <strong>Platform:</strong> Android · <strong>Package:</strong> com.mnzonex.sonara
 </p>
 
 ---
@@ -66,9 +66,19 @@ AI inference is not part of the Android APK. Any future AI functionality belongs
 
 ## Build
 
-Open the repository root in Android Studio with JDK 17 and Android SDK 36. Let Gradle sync, then run the app on an Android 8.0+ device or emulator.
+Open the repository root in Android Studio with JDK 17 and Android SDK 36. The committed Gradle Wrapper is used for sync and command-line builds. On Windows:
 
-The debug build is also verified by GitHub Actions. The generated debug APK is available from the workflow artifact while it is retained.
+```powershell
+.\\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+```
+
+With an Android emulator or connected device running, execute the instrumentation smoke test:
+
+```powershell
+.\\gradlew.bat :app:connectedDebugAndroidTest
+```
+
+The same verification is run in GitHub Actions. The generated debug APK is available from the workflow artifact while it is retained.
 
 ## Signing
 

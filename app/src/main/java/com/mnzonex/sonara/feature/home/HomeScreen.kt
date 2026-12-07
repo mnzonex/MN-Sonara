@@ -1,10 +1,14 @@
 package com.mnzonex.sonara.feature.home
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,11 +27,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -55,19 +62,25 @@ fun HomeScreen(viewModel: HomeViewModel) {
         }
     }
 
+    var requestAttemptedThisForeground by remember(lifecycleOwner) { mutableStateOf(false) }
+    var foregroundAccessHandled by remember(lifecycleOwner) { mutableStateOf(false) }
+    var permissionRequestInFlight by remember(lifecycleOwner) { mutableStateOf(false) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        permissionRequestInFlight = false
         if (granted) {
-            viewModel.onAppForegroundedWithAudioAccess()
+            if (!foregroundAccessHandled) {
+                foregroundAccessHandled = true
+                viewModel.onAppForegroundedWithAudioAccess()
+            }
         } else {
             viewModel.onAudioAccessDenied()
         }
     }
 
     DisposableEffect(lifecycleOwner, audioPermission) {
-        var requestAttemptedInThisForeground = false
-
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
@@ -75,17 +88,22 @@ fun HomeScreen(viewModel: HomeViewModel) {
                         PackageManager.PERMISSION_GRANTED
 
                     if (hasPermission) {
-                        requestAttemptedInThisForeground = false
-                        viewModel.onAppForegroundedWithAudioAccess()
-                    } else if (!requestAttemptedInThisForeground) {
-                        requestAttemptedInThisForeground = true
+                        if (!foregroundAccessHandled && !permissionRequestInFlight) {
+                            foregroundAccessHandled = true
+                            viewModel.onAppForegroundedWithAudioAccess()
+                        }
+                    } else if (!requestAttemptedThisForeground && !permissionRequestInFlight) {
+                        requestAttemptedThisForeground = true
+                        permissionRequestInFlight = true
                         viewModel.onAudioAccessDenied()
                         permissionLauncher.launch(audioPermission)
                     }
                 }
 
                 Lifecycle.Event.ON_STOP -> {
-                    requestAttemptedInThisForeground = false
+                    requestAttemptedThisForeground = false
+                    foregroundAccessHandled = false
+                    permissionRequestInFlight = false
                     viewModel.onAppBackgrounded()
                 }
 
@@ -115,7 +133,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {
-                androidx.compose.foundation.Image(
+                Image(
                     painter = androidx.compose.ui.res.painterResource(R.drawable.ic_sonara_mark),
                     contentDescription = "Sonara",
                     modifier = Modifier.padding(5.dp)
@@ -212,7 +230,11 @@ fun HomeScreen(viewModel: HomeViewModel) {
 
                     state.message != null -> {
                         Text(
-                            text = "Your music is almost home",
+                            text = if (state.hasAudioAccess) {
+                                "Your music is almost home"
+                            } else {
+                                "Allow music access"
+                            },
                             color = MaterialTheme.colorScheme.onBackground,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Medium
@@ -224,6 +246,20 @@ fun HomeScreen(viewModel: HomeViewModel) {
                             fontSize = 13.sp,
                             lineHeight = 20.sp
                         )
+                        if (!state.hasAudioAccess) {
+                            TextButton(
+                                onClick = {
+                                    val settingsIntent = Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                                    ).apply {
+                                        data = Uri.fromParts("package", context.packageName, null)
+                                    }
+                                    context.startActivity(settingsIntent)
+                                }
+                            ) {
+                                Text("Open app settings")
+                            }
+                        }
                     }
 
                     else -> {

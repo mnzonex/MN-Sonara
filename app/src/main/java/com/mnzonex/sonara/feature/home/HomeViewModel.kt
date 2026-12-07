@@ -2,16 +2,21 @@ package com.mnzonex.sonara.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.mnzonex.sonara.core.player.LocalPlaybackController
+import com.mnzonex.sonara.core.player.PlaybackController
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.domain.repository.LocalMusicRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class HomeUiState(
@@ -23,12 +28,13 @@ data class HomeUiState(
 
 class HomeViewModel(
     private val localMusicRepository: LocalMusicRepository,
-    private val playbackController: LocalPlaybackController
+    private val playbackController: PlaybackController
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     private var scanJob: Job? = null
+    private var scanRequested = false
     private var mediaObserverJob: Job? = null
 
     init {
@@ -41,13 +47,26 @@ class HomeViewModel(
 
     fun onAppForegroundedWithAudioAccess() {
         _uiState.update { it.copy(hasAudioAccess = true, message = null) }
+
         if (mediaObserverJob?.isActive != true) {
             mediaObserverJob = viewModelScope.launch {
                 localMusicRepository.observeMediaChanges()
                     .debounce(650L)
+                    .catch { error ->
+                        if (error is SecurityException) {
+                            markAudioAccessRevoked()
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    message = "Automatic library updates are temporarily unavailable. Sonara will refresh again when you reopen it."
+                                )
+                            }
+                        }
+                    }
                     .collect { refreshLocalLibrary() }
             }
         }
+
         refreshLocalLibrary()
     }
 
@@ -57,56 +76,99 @@ class HomeViewModel(
     }
 
     fun onAudioAccessDenied() {
+        scanRequested = false
+        scanJob?.cancel()
+        scanJob = null
+        onAppBackgrounded()
         _uiState.update {
             it.copy(
                 tracks = emptyList(),
                 hasAudioAccess = false,
                 isScanning = false,
-                message = "Sonara needs access to audio on this device to show your music. You can allow it when asked again."
+                message = "Sonara needs access to audio on this device to show your music."
             )
         }
     }
 
+    private fun markAudioAccessRevoked() {
+        scanRequested = false
+        onAppBackgrounded()
+        _uiState.update {
+            it.copy(
+                tracks = emptyList(),
+                hasAudioAccess = false,
+                isScanning = false,
+                message = "Audio access is needed to show music from this device."
+            )
+        }
+    }
+
+    /**
+     * Coalesces refresh requests. If MediaStore changes while a scan is in progress,
+     * one more scan is queued instead of silently dropping the change notification.
+     */
     private fun refreshLocalLibrary() {
+        scanRequested = true
         if (scanJob?.isActive == true) return
 
-        scanJob = viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true, message = null) }
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val thisJob = currentCoroutineContext()[Job]
             try {
-                val count = localMusicRepository.scanAndReplace()
-                _uiState.update {
-                    it.copy(
-                        isScanning = false,
-                        message = if (count == 0) {
-                            "No music found yet. Add songs to your device and Sonara will find them automatically."
-                        } else {
-                            null
+                while (scanRequested && currentCoroutineContext().isActive) {
+                    scanRequested = false
+                    _uiState.update { it.copy(isScanning = true, message = null) }
+
+                    try {
+                        val count = localMusicRepository.scanAndReplace()
+                        _uiState.update {
+                            it.copy(
+                                message = if (count == 0) {
+                                    "No music found yet. Add songs to your device and Sonara will find them automatically."
+                                } else {
+                                    null
+                                }
+                            )
                         }
-                    )
+                    } catch (error: SecurityException) {
+                        scanRequested = false
+                        markAudioAccessRevoked()
+                        break
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        _uiState.update {
+                            it.copy(
+                                message = "Your music library could not be refreshed. Your saved library has been kept; Sonara will try again next time."
+                            )
+                        }
+                        if (!scanRequested) break
+                    }
                 }
-            } catch (_: SecurityException) {
-                _uiState.update {
-                    it.copy(
-                        tracks = emptyList(),
-                        hasAudioAccess = false,
-                        isScanning = false,
-                        message = "Audio access is needed to show music from this device."
-                    )
-                }
-            } catch (_: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isScanning = false,
-                        message = "Your music library could not be refreshed. Sonara will try again next time."
-                    )
+            } finally {
+                if (scanJob === thisJob) {
+                    _uiState.update { it.copy(isScanning = false) }
                 }
             }
         }
+
+        scanJob = job
+        job.invokeOnCompletion {
+            if (scanJob === job) scanJob = null
+        }
+        job.start()
     }
 
     fun play(track: Track) {
         val tracks = _uiState.value.tracks
-        val index = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val index = tracks.indexOfFirst { it.id == track.id }
+        if (index < 0) {
+            _uiState.update {
+                it.copy(message = "This song is no longer available. Sonara is refreshing your library.")
+            }
+            refreshLocalLibrary()
+            return
+        }
+
         playbackController.playQueue(tracks, index) { error ->
             _uiState.update {
                 it.copy(message = error.message ?: "Playback could not be started.")

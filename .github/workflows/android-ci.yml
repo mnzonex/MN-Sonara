@@ -33,8 +33,8 @@ permissions:
   contents: read
 
 jobs:
-  debug-build:
-    name: Verify Android debug build
+  verify:
+    name: Verify Android app
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -51,7 +51,7 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Android 36 platform
+      - name: Install Android SDK platform
         run: sdkmanager --install "platforms;android-36"
 
       - name: Set up Gradle
@@ -62,8 +62,24 @@ jobs:
       - name: Run unit tests
         run: gradle :app:testDebugUnitTest
 
+      - name: Run Android lint
+        run: gradle :app:lintDebug
+
       - name: Build debug APK
         run: gradle :app:assembleDebug
+
+      - name: Build minified release APK
+        run: gradle :app:assembleRelease
+
+      - name: Run emulator smoke tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: Pixel_2
+          disable-animations: true
+          script: gradle :app:connectedDebugAndroidTest
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
