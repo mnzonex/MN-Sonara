@@ -1,0 +1,6 @@
+# Copy to signing.properties and fill in local values.
+# Never commit signing.properties or the .jks keystore.
+storeFile=C:/Users/YourWindowsUser/MN-Sonara-release.jks
+storePassword=REPLACE_WITH_LOCAL_PASSWORD
+keyAlias=sonara
+keyPassword=REPLACE_WITH_LOCAL_PASSWORD
