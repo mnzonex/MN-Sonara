@@ -12,12 +12,14 @@ No third-party application source code has been copied into Sonara's repository 
 | Room | 2.8.5 | https://developer.android.com/jetpack/androidx/releases/room | AndroidX / Apache-2.0 |
 | DataStore | 1.2.0 | https://developer.android.com/jetpack/androidx/releases/datastore | AndroidX / Apache-2.0 |
 | OkHttp | 5.4.0 | https://github.com/square/okhttp | Apache-2.0 |
-| Coil | 3.5.0 | https://github.com/coil-kt/coil | Apache-2.0 |
+| Coil | 3.4.0 | https://github.com/coil-kt/coil | Apache-2.0 |
 | Kotlin Coroutines | 1.11.0 | https://github.com/Kotlin/kotlinx.coroutines | Apache-2.0 |
 
 ## Android build compatibility
 
 The initial dependency set was moved back to Android API 36-compatible stable versions after CI reported that the then-latest Compose 1.13, Material 3 1.5, Navigation 2.10, Coil 3.6, Core 1.19, Lifecycle 2.11, and OkHttp 5.5.1 metadata required API 37. API 37 was not available through the configured Android SDK package channel in GitHub Actions at the time of this foundation build.
+
+Coil 3.5.0 was also found to pull Kotlin 2.4.0 metadata, which is newer than the AGP 9.1.1 built-in Kotlin 2.2 compiler can read; Sonara therefore pins Coil 3.4.0 for the initial build.
 
 The current pin set is intentionally conservative so the first app foundation can compile on the stable API 36 platform. Dependency upgrades must be validated by CI before being adopted.
 
