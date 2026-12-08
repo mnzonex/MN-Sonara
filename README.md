@@ -1,4 +1,4 @@
-# MN Sonara
+﻿# MN Sonara
 
 <p align="center">
   <strong>A calm space for the music you love.</strong><br/>
@@ -27,7 +27,8 @@ The app is local-first. It works without a Sonara account or custom media-storag
 - Opens album, artist and playlist pages, including Play Album and Play Playlist queue actions.
 - Selecting a YouTube Music song starts it in Sonara's own player. It does not send the user to the YouTube Music app.
 - Search remains inside the main app shell so the Home, Library, Playlists and Settings navigation stays available; Back from the search root returns to Home.
-- The player includes Lyrics and Up Next panels for YouTube Music items, plus a save-to-playlist action.
+- Lyrics work for local and YouTube Music tracks through automatic multi-provider lookup, with line-synced and word-synced karaoke highlighting where timing is available. Users can choose a source, refresh lyrics, adjust synchronization, and tap a line to seek. Results and offsets are cached locally in Room.
+- The full player includes Up Next, Related, synchronized lyrics, and save-to-playlist actions. Artwork and audio preparation remain independent of the lyrics network lookup.
 
 ## Local music library
 

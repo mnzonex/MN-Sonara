@@ -1,8 +1,8 @@
-# Sonara Low-End Device Performance Audit
+﻿# Sonara Low-End Device Performance Audit
 
 ## Scope and branch isolation
 
-Performance work is isolated in the `perf/low-end-device` worktree. The active redesign worktree was inspected read-only and was not modified. The performance branch is based on the current `origin/main`; merge it only after reviewing it alongside the redesign work.
+The low-end playback/data-source changes were developed in `perf/low-end-device` and are now merged into `release/sonara-unified` alongside the Aurora Glass redesign, the multi-source synchronized-lyrics integration, and the supplied UI handoff. The `main` branch was not changed. All source branches and their commits remain available.
 
 ## Test device
 
@@ -43,12 +43,21 @@ Before the performance changes, the installed debug app reported 1,562 accumulat
 
 The current redesign worktree was inspected read-only. These are candidates to measure, not proven causes:
 
-- `rememberLiveLyricPosition` uses a 40 ms loop (25 updates/second) while lyrics are playing. Consider updating at word-boundary times or using a lower update rate on low-end devices, while preserving word-sync accuracy.
-- `AuroraBackdrop` and `GlassPanel` draw multiple gradients, highlights, borders and shadows. There is no obvious real-time backdrop blur in the inspected code. Consider moving static brushes into `drawWithCache` and reducing elevation on repeated list surfaces if traces show GPU/draw cost.
+- The lyrics-only interpolation clock now updates every 60 ms rather than 40 ms. Profile word-highlight accuracy and frame cost on the final device before reducing its cadence further.
+- `AuroraBackdrop` now builds size-dependent gradients in `drawWithCache`; `GlassPanel` caches its sheen brush. Repeated panel shadows/borders still need measurement in a Macrobenchmark/Perfetto trace.
 - Several Compose flows use `collectAsState()`; use lifecycle-aware collection where appropriate so hidden/background screens do not continue unnecessary work.
-- The playback progress flow should remain isolated to progress/lyric controls, not collected by a large app-shell subtree.
+- The full player now collects a progress-free playback snapshot; the 500 ms transport clock is isolated to seek/progress and lyric leaves rather than invalidating the entire player and shell.
 
 Add a Macrobenchmark run on the final merged UI build for cold startup, Home feed scroll, Library scroll, and Now Playing/lyrics. Capture `FrameTimingMetric` and inspect p50/p90/p95/p99 frame duration and frame overrun alongside Perfetto traces. On a 60 Hz display, the nominal frame budget is about 16.7 ms. Repeat each scenario several times on the same device and build; compare the same cold/warm conditions.
+
+## Integrated UI and player efficiency work
+
+- The app shell retains tab state across switches and keeps the already-fetched Home/Explore content in parent state. The compact floating dock limits persistent visual area and its labels animate only on the selected item.
+- Artwork uses memory/disk/network Coil caches for remote covers, a bounded local-art LRU, sampled local bitmap decoding, and a Sonara music-art placeholder rather than the launcher logo.
+- The player separates metadata/transport state from its high-frequency playback progress state. Lyrics are cached locally and the lyric interpolation clock is scoped to the lyric views.
+- Aurora background gradients and glass-panel sheen brushes are cached with `drawWithCache` instead of being recreated on every draw.
+
+These are implementation-level optimizations. This merge has been build-verified, but it does not yet include a repeatable before/after Macrobenchmark of the final redesigned build.
 
 ## Acceptance rule
 
