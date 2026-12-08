@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mnzonex.sonara.core.player.PlaybackController
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
+import com.mnzonex.sonara.core.player.TrackPlaybackState
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.domain.repository.LocalLibraryRepository
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -44,6 +47,19 @@ class HomeViewModel(
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
     val playbackState: StateFlow<PlaybackSnapshot> = playbackController.playbackState
+
+    // Library rows only need transport state. Exclude position/duration updates (2x per second)
+    // so a playing song never forces the full library list to recompose while scrolling.
+    val trackPlaybackState: StateFlow<TrackPlaybackState> = playbackState
+        .map { TrackPlaybackState(it.currentTrackId, it.isPlaying, it.isBuffering) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TrackPlaybackState())
+
+    // The mini-player has no seek bar, so don't subscribe it to the 500 ms progress ticker either.
+    val miniPlayerState: StateFlow<PlaybackSnapshot> = playbackState
+        .map { it.copy(positionMs = 0L, durationMs = 0L) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaybackSnapshot())
 
     private val emptyTracks = MutableStateFlow(emptyList<Track>())
     val favoriteTracks: StateFlow<List<Track>> = localLibraryRepository
@@ -433,10 +449,19 @@ class HomeViewModel(
         val repository = localLibraryRepository ?: return
         viewModelScope.launch {
             runCatching {
-                repository.setFavorite(track.id, !track.isFavorite)
+                if (track.isLocal) {
+                    repository.setFavorite(track.id, !track.isFavorite)
+                } else {
+                    val isSaved = favoriteTracks.value.any { it.id == track.id }
+                    if (isSaved) {
+                        repository.removeSavedTrack(track.id)
+                    } else {
+                        repository.saveTrack(track)
+                    }
+                }
             }.onFailure {
                 _uiState.update { state ->
-                    state.copy(message = "This favorite could not be saved. Please try again.")
+                    state.copy(message = it.message ?: "This song could not be saved to your library.")
                 }
             }
         }

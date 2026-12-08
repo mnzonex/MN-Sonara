@@ -15,6 +15,15 @@ abstract class LocalTrackDao {
     @Query("SELECT * FROM local_tracks WHERE isFavorite = 1 ORDER BY title COLLATE NOCASE ASC")
     abstract fun observeFavorites(): Flow<List<LocalTrackEntity>>
 
+    @Query("SELECT * FROM saved_tracks ORDER BY title COLLATE NOCASE ASC")
+    abstract fun observeSavedTracks(): Flow<List<SavedTrackEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun saveTrack(track: SavedTrackEntity)
+
+    @Query("DELETE FROM saved_tracks WHERE trackId = :trackId")
+    abstract suspend fun removeSavedTrack(trackId: String)
+
     @Query("""
         SELECT * FROM local_tracks
         WHERE lastPlayedAtEpochMs IS NOT NULL
@@ -79,11 +88,13 @@ abstract class LocalTrackDao {
             COALESCE(l.sizeBytes, 0) AS sizeBytes,
             COALESCE(l.dateAddedSeconds, 0) AS dateAddedSeconds,
             l.genre AS genre,
-            COALESCE(l.isFavorite, 0) AS isFavorite,
+            CASE WHEN l.mediaStoreId IS NOT NULL THEN COALESCE(l.isFavorite, 0)
+                 WHEN s.trackId IS NOT NULL THEN 1 ELSE 0 END AS isFavorite,
             COALESCE(l.playCount, 0) AS playCount,
             l.lastPlayedAtEpochMs AS lastPlayedAtEpochMs
         FROM playlist_tracks AS p
         LEFT JOIN local_tracks AS l ON l.mediaStoreId = p.mediaStoreId
+        LEFT JOIN saved_tracks AS s ON s.trackId = p.mediaStoreId
         WHERE p.playlistId = :playlistId
         ORDER BY p.position ASC
     """)

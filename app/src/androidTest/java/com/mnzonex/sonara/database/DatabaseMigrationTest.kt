@@ -122,8 +122,59 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migration3To4CreatesPersistentSavedTracksTable() {
+        val oldDatabase = helper.createDatabase(TEST_DATABASE_V3, 3)
+        oldDatabase.execSQL(
+            """
+            INSERT INTO playlists (playlistId, name, createdAtEpochMs, updatedAtEpochMs)
+            VALUES ('playlist-v3', 'Existing playlist', 100, 100)
+            """.trimIndent()
+        )
+        oldDatabase.close()
+
+        val migrated = helper.runMigrationsAndValidate(
+            TEST_DATABASE_V3,
+            4,
+            true,
+            SonaraDatabase.MIGRATION_3_4
+        )
+
+        migrated.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'saved_tracks'"
+        ).use { cursor ->
+            assertTrue("Saved tracks table should be created", cursor.moveToFirst())
+        }
+        migrated.query("SELECT name FROM playlists WHERE playlistId = 'playlist-v3'").use { cursor ->
+            assertTrue("Existing playlists must be preserved", cursor.moveToFirst())
+            assertEquals("Existing playlist", cursor.getString(0))
+        }
+        migrated.execSQL(
+            """
+            INSERT INTO saved_tracks (
+                trackId, title, artist, album, artworkUri, durationMs,
+                sourceId, isLocal, playbackUri, savedAtEpochMs
+            ) VALUES (
+                'youtube_music:video-1', 'Saved song', 'Artist', NULL, NULL, 180000,
+                'youtube_music', 0, 'sonara://ytm/video-1', 500
+            )
+            """.trimIndent()
+        )
+        migrated.query(
+            "SELECT title, sourceId, isLocal, playbackUri FROM saved_tracks WHERE trackId = 'youtube_music:video-1'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Saved song", cursor.getString(0))
+            assertEquals("youtube_music", cursor.getString(1))
+            assertEquals(0L, cursor.getLong(2))
+            assertEquals("sonara://ytm/video-1", cursor.getString(3))
+        }
+        migrated.close()
+    }
+
     private companion object {
         const val TEST_DATABASE = "sonara-migration-test"
         const val TEST_DATABASE_V2 = "sonara-migration-v2-test"
+        const val TEST_DATABASE_V3 = "sonara-migration-v3-test"
     }
 }

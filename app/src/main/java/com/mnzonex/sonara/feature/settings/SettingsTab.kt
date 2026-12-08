@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mnzonex.sonara.BuildConfig
+import com.mnzonex.sonara.core.designsystem.theme.GlassChip
+import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.feature.home.HomeViewModel
 
 private enum class SettingsPage {
@@ -86,9 +89,9 @@ fun SettingsTab(
                         SettingsPage.OPEN_SOURCE -> "Open-source & licences"
                     },
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.7).sp
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.95).sp
                 )
                 Text(
                     when (page) {
@@ -108,9 +111,9 @@ fun SettingsTab(
                     SettingsLine(
                         title = "Music and audio access",
                         detail = if (hasPermission && state.hasAudioAccess) {
-                            "Allowed · Songs on this device are available"
+                            "Allowed | Songs on this device are available"
                         } else if (hasPermission) {
-                            "Allowed · Refresh your library from here"
+                            "Allowed | Refresh your library from here"
                         } else {
                             "Permission needed to show music stored on your phone"
                         },
@@ -142,27 +145,27 @@ fun SettingsTab(
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        OutlinedButton(
+                        GlassChip(
+                            label = "Dark",
+                            selected = darkTheme,
                             onClick = { onDarkThemeChange(true) },
-                            modifier = Modifier.weight(1f),
-                            enabled = !darkTheme,
-                            shape = RoundedCornerShape(18.dp)
-                        ) { Text("Dark") }
-                        OutlinedButton(
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassChip(
+                            label = "Light",
+                            selected = !darkTheme,
                             onClick = { onDarkThemeChange(false) },
-                            modifier = Modifier.weight(1f),
-                            enabled = darkTheme,
-                            shape = RoundedCornerShape(18.dp)
-                        ) { Text("Light") }
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
 
                 SettingsGroup(title = "ABOUT") {
                     SettingsActionLine(
                         title = "MN Sonara",
-                        detail = "Version ${BuildConfig.VERSION_NAME} · Built by MN ZONEX Dev",
+                        detail = "Version ${BuildConfig.VERSION_NAME} | Built by MN ZONEX Dev",
                         onClick = { page = SettingsPage.ABOUT }
                     )
                     SettingsActionLine(
@@ -258,10 +261,11 @@ private fun SettingsGroup(
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.4.sp
         )
-        Surface(
+        GlassPanel(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface
+            shape = RoundedCornerShape(25.dp),
+            borderAlpha = 0.20f,
+            elevation = 7.dp
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(15.dp),

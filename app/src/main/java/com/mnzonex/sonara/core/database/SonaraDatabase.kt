@@ -12,9 +12,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LocalTrackEntity::class,
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
-        PlayHistoryEntity::class
+        PlayHistoryEntity::class,
+        SavedTrackEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class SonaraDatabase : RoomDatabase() {
@@ -91,6 +92,30 @@ abstract class SonaraDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS saved_tracks (
+                        trackId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        artist TEXT NOT NULL,
+                        album TEXT,
+                        artworkUri TEXT,
+                        durationMs INTEGER,
+                        sourceId TEXT NOT NULL,
+                        isLocal INTEGER NOT NULL DEFAULT 0,
+                        playbackUri TEXT,
+                        savedAtEpochMs INTEGER NOT NULL,
+                        PRIMARY KEY(trackId)
+                    )
+                """.trimIndent())
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_saved_tracks_savedAtEpochMs " +
+                        "ON saved_tracks(savedAtEpochMs)"
+                )
+            }
+        }
+
         @Volatile private var instance: SonaraDatabase? = null
 
         fun getInstance(context: Context): SonaraDatabase {
@@ -100,7 +125,7 @@ abstract class SonaraDatabase : RoomDatabase() {
                     SonaraDatabase::class.java,
                     "sonara.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

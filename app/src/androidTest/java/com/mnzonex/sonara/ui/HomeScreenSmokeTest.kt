@@ -80,7 +80,8 @@ class HomeScreenSmokeTest {
 
     @Test
     fun searchKeepsMainNavigationAndBackReturnsHome() {
-        activityRule.onNodeWithText("Songs, artists, albums and more").performClick()
+        activityRule.onNodeWithContentDescription("Search music").performClick()
+        activityRule.onNodeWithText("Songs, artists, albums and more").assertIsDisplayed()
         activityRule.onNodeWithText("FIND SOMETHING TO PLAY").assertIsDisplayed()
         activityRule.onNodeWithText("Library").assertIsDisplayed()
         activityRule.onNodeWithText("Playlists").assertIsDisplayed()

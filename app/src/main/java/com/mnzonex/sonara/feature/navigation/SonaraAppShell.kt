@@ -1,21 +1,27 @@
-package com.mnzonex.sonara.feature.navigation
+﻿package com.mnzonex.sonara.feature.navigation
 
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -30,6 +36,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -38,8 +46,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.mnzonex.sonara.core.player.PlaybackSnapshot
-import com.mnzonex.sonara.domain.model.Track
+import com.mnzonex.sonara.core.designsystem.theme.AuroraBackdrop
+import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.feature.home.HomeViewModel
 import com.mnzonex.sonara.feature.home.LibraryScreen
 import com.mnzonex.sonara.feature.home.MiniPlayer
@@ -59,12 +67,12 @@ import kotlinx.coroutines.coroutineScope
 
 private enum class SonaraTab(
     val label: String,
-    val symbol: String
+    val icon: androidx.compose.ui.graphics.vector.ImageVector
 ) {
-    HOME("Home", "\u2302"),
-    LIBRARY("Library", "\u266b"),
-    PLAYLISTS("Playlists", "\u2637"),
-    SETTINGS("Settings", "\u2699")
+    HOME("Home", Icons.Outlined.Home),
+    LIBRARY("Library", Icons.Outlined.FavoriteBorder),
+    PLAYLISTS("Playlists", Icons.Outlined.Menu),
+    SETTINGS("Settings", Icons.Outlined.Settings)
 }
 
 @Composable
@@ -79,11 +87,11 @@ fun SonaraAppShell(
     var youtubeExplorerOpen by remember { mutableStateOf(false) }
     var explorerInitialQuery by remember { mutableStateOf("") }
     var explorerInitialItem by remember { mutableStateOf<MusicItem?>(null) }
-
-    val playback by viewModel.playbackState.collectAsState()
+    val tabStateHolder = rememberSaveableStateHolder()
     val playlists by viewModel.playlists.collectAsState()
-    val recentlyPlayed by viewModel.recentlyPlayedTracks.collectAsState()
-    val mostPlayed by viewModel.mostPlayedTracks.collectAsState()
+    val favoriteTracks by viewModel.favoriteTracks.collectAsState()
+    val trackPlayback by viewModel.trackPlaybackState.collectAsState()
+    val savedTrackIds = remember(favoriteTracks) { favoriteTracks.mapTo(mutableSetOf()) { it.id } }
 
     var homeShelves by remember { mutableStateOf<List<Shelf>>(emptyList()) }
     var explorePage by remember { mutableStateOf<ExplorePage?>(null) }
@@ -105,7 +113,10 @@ fun SonaraAppShell(
                     // Publish each successful response immediately. The Home feed can render
                     // as soon as either endpoint returns instead of waiting for the slower one.
                     val shelves = youtubeMusicProvider.home(pages = 1)
-                    if (shelves.isNotEmpty()) homeShelves = shelves
+                    if (shelves.isNotEmpty()) {
+                        homeShelves = shelves
+                        homeLoading = false
+                    }
                     Result.success(shelves)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -117,6 +128,7 @@ fun SonaraAppShell(
                 try {
                     val page = youtubeMusicProvider.explore()
                     explorePage = page
+                    if (homeShelves.isEmpty() && page.shelves.isNotEmpty()) homeLoading = false
                     Result.success(page)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -224,25 +236,25 @@ fun SonaraAppShell(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize().imePadding(),
-        containerColor = MaterialTheme.colorScheme.background,
+    Box(modifier = Modifier.fillMaxSize()) {
+        AuroraBackdrop()
+        Scaffold(
+        modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding(),
+        containerColor = Color.Transparent,
         bottomBar = {
-            Column {
-                if (playback.currentTrackId != null) {
-                    MiniPlayer(
-                        playback = playback,
-                        onOpen = { nowPlayingOpen = true },
-                        onTogglePlayback = viewModel::toggleCurrentPlayback
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
-                    )
+            Column(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+            ) {
+                PlaybackMiniPlayerHost(
+                    viewModel = viewModel,
+                    onOpen = { nowPlayingOpen = true },
+                    onTogglePlayback = viewModel::toggleCurrentPlayback
+                )
+                GlassPanel(
+                    shape = RoundedCornerShape(topStart = 27.dp, topEnd = 27.dp),
+                    borderAlpha = 0.24f,
+                    elevation = 12.dp
                 ) {
                     NavigationBar(
                         containerColor = Color.Transparent,
@@ -256,10 +268,15 @@ fun SonaraAppShell(
                                 youtubeExplorerOpen = false
                             },
                             icon = {
-                                Text(
-                                    tab.symbol,
-                                    fontSize = 21.sp,
-                                    fontWeight = if (selectedTab == tab) FontWeight.SemiBold else FontWeight.Normal
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    modifier = Modifier.size(21.dp),
+                                    tint = if (selectedTab == tab) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
+                                    }
                                 )
                             },
                             label = { Text(tab.label, fontSize = 10.sp) },
@@ -294,15 +311,31 @@ fun SonaraAppShell(
                         nowPlayingOpen = true
                     },
                     initialQuery = explorerInitialQuery,
-                    initialItem = explorerInitialItem
+                    initialItem = explorerInitialItem,
+                    playlists = playlists,
+                    savedTrackIds = savedTrackIds,
+                    onToggleSaved = { song ->
+                        viewModel.toggleFavorite(youtubeMusicProvider.mapSong(song))
+                    },
+                    onAddToPlaylist = { song, playlistId ->
+                        viewModel.addToPlaylist(playlistId, youtubeMusicProvider.mapSong(song))
+                    },
+                    onCreatePlaylist = { name, song ->
+                        viewModel.createPlaylist(name) { playlistId ->
+                            viewModel.addToPlaylist(playlistId, youtubeMusicProvider.mapSong(song))
+                        }
+                    },
+                    currentTrackId = trackPlayback.currentTrackId,
+                    isPlaying = trackPlayback.isPlaying,
+                    isBuffering = trackPlayback.isBuffering,
+                    onToggleSong = { song ->
+                        viewModel.togglePlayback(youtubeMusicProvider.mapSong(song))
+                    }
                 )
             } else {
-                Crossfade(
-                    targetState = selectedTab,
-                    animationSpec = tween(durationMillis = 160),
-                    label = "sonara-main-tabs"
-                ) { tab ->
-                    when (tab) {
+                tabStateHolder.SaveableStateProvider(selectedTab.name) {
+                    key(selectedTab) {
+                        when (selectedTab) {
                     SonaraTab.HOME -> YouTubeMusicHomeTab(
                         shelves = if (selectedCategory == null) {
                             (homeShelves + explorePage?.shelves.orEmpty()).distinctBy { it.title }
@@ -311,9 +344,6 @@ fun SonaraAppShell(
                         isLoading = if (selectedCategory == null) homeLoading else categoryLoading,
                         error = if (selectedCategory == null) homeError else categoryError,
                         selectedCategory = selectedCategory,
-                        recentlyPlayed = recentlyPlayed,
-                        mostPlayed = mostPlayed,
-                        onPlayLocalTrack = viewModel::play,
                         onSearch = { query ->
                             explorerInitialItem = null
                             explorerInitialQuery = query
@@ -347,16 +377,56 @@ fun SonaraAppShell(
                         darkTheme = darkTheme,
                         onDarkThemeChange = onDarkThemeChange
                     )
+                        }
                     }
                 }
             }
         }
     }
 
-    if (nowPlayingOpen && playback.currentTrackId != null) {
+    if (nowPlayingOpen) {
+        NowPlayingHost(
+            viewModel = viewModel,
+            youtubeMusicProvider = youtubeMusicProvider,
+            onDismiss = { nowPlayingOpen = false },
+            onPlayYouTubeQueue = { songs, index ->
+                viewModel.playExternalQueue(youtubeMusicProvider.toTracks(songs), index)
+            }
+        )
+    }
+    }
+
+}
+
+@Composable
+private fun PlaybackMiniPlayerHost(
+    viewModel: HomeViewModel,
+    onOpen: () -> Unit,
+    onTogglePlayback: () -> Unit
+) {
+    val playback by viewModel.miniPlayerState.collectAsState()
+    if (playback.currentTrackId != null) {
+        MiniPlayer(
+            playback = playback,
+            onOpen = onOpen,
+            onTogglePlayback = onTogglePlayback
+        )
+    }
+}
+
+@Composable
+private fun NowPlayingHost(
+    viewModel: HomeViewModel,
+    youtubeMusicProvider: YouTubeMusicCatalogProvider,
+    onDismiss: () -> Unit,
+    onPlayYouTubeQueue: (songs: List<com.mnzonex.sonara.source.youtube.model.Song>, index: Int) -> Unit
+) {
+    val playback by viewModel.playbackState.collectAsState()
+    val playlists by viewModel.playlists.collectAsState()
+    if (playback.currentTrackId != null) {
         NowPlayingScreen(
             playback = playback,
-            onDismiss = { nowPlayingOpen = false },
+            onDismiss = onDismiss,
             onTogglePlayback = viewModel::toggleCurrentPlayback,
             onPrevious = viewModel::skipToPrevious,
             onNext = viewModel::skipToNext,
@@ -373,10 +443,7 @@ fun SonaraAppShell(
                     viewModel.addToPlaylist(id, track)
                 }
             },
-            onPlayYouTubeQueue = { songs, index ->
-                viewModel.playExternalQueue(youtubeMusicProvider.toTracks(songs), index)
-            }
+            onPlayYouTubeQueue = onPlayYouTubeQueue
         )
     }
-
 }

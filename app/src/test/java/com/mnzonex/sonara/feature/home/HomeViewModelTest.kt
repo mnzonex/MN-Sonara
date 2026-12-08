@@ -520,6 +520,8 @@ class HomeViewModelTest {
         override fun observePlaylists(): Flow<List<MusicPlaylist>> = playlists
         override fun observePlaylistTracks(playlistId: String): Flow<List<Track>> = tracks
         override suspend fun setFavorite(trackId: String, favorite: Boolean) = Unit
+        override suspend fun saveTrack(track: Track) { tracks.value = tracks.value + track.copy(isFavorite = true) }
+        override suspend fun removeSavedTrack(trackId: String) { tracks.value = tracks.value.filterNot { it.id == trackId } }
         override suspend fun recordLocalPlay(trackId: String, listenedDurationMs: Long) {
             recordedTrackIds += trackId
         }

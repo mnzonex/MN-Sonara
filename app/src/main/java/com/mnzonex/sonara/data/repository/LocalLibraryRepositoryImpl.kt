@@ -2,12 +2,14 @@ package com.mnzonex.sonara.data.repository
 
 import com.mnzonex.sonara.core.database.LocalTrackDao
 import com.mnzonex.sonara.core.database.PlaylistEntity
+import com.mnzonex.sonara.core.database.SavedTrackEntity
 import com.mnzonex.sonara.data.mapper.toDomain
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.domain.repository.LocalLibraryRepository
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class LocalLibraryRepositoryImpl(
@@ -16,7 +18,25 @@ class LocalLibraryRepositoryImpl(
 ) : LocalLibraryRepository {
 
     override fun observeFavorites(): Flow<List<Track>> =
-        dao.observeFavorites().map { rows -> rows.map { it.toDomain() } }
+        combine(dao.observeFavorites(), dao.observeSavedTracks()) { localRows, savedRows ->
+            buildList {
+                addAll(localRows.map { it.toDomain() })
+                addAll(savedRows.map { row ->
+                    Track(
+                        id = row.trackId,
+                        title = row.title,
+                        artist = row.artist,
+                        album = row.album,
+                        artworkUri = row.artworkUri,
+                        durationMs = row.durationMs,
+                        sourceId = row.sourceId,
+                        isLocal = row.isLocal,
+                        playbackUri = row.playbackUri,
+                        isFavorite = true
+                    )
+                })
+            }.sortedBy { it.title.lowercase() }
+        }
 
     override fun observeRecentlyPlayed(limit: Int): Flow<List<Track>> =
         dao.observeRecentlyPlayed(limit.coerceIn(1, 500))
@@ -43,6 +63,35 @@ class LocalLibraryRepositoryImpl(
 
     override suspend fun setFavorite(trackId: String, favorite: Boolean) {
         dao.updateFavorite(trackId, favorite)
+    }
+
+    override suspend fun saveTrack(track: Track) {
+        require(track.id.isNotBlank()) { "Track ID is missing." }
+        require(track.sourceId.isNotBlank()) { "Track source is missing." }
+        require(!track.isLocal) { "Device music is saved through its MediaStore entry." }
+        require(
+            track.sourceId == "youtube_music" &&
+                track.playbackUri?.startsWith("sonara://ytm/") == true
+        ) { "This online track does not have a supported Sonara playback ID." }
+
+        dao.saveTrack(
+            SavedTrackEntity(
+                trackId = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                artworkUri = track.artworkUri,
+                durationMs = track.durationMs,
+                sourceId = track.sourceId,
+                isLocal = false,
+                playbackUri = track.playbackUri,
+                savedAtEpochMs = clock()
+            )
+        )
+    }
+
+    override suspend fun removeSavedTrack(trackId: String) {
+        dao.removeSavedTrack(trackId)
     }
 
     override suspend fun recordLocalPlay(trackId: String, listenedDurationMs: Long) {

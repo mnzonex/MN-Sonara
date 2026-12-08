@@ -27,6 +27,13 @@ data class PlaybackSnapshot(
     val errorMessage: String? = null
 )
 
+/** Playback fields needed by list rows; intentionally excludes the 500 ms progress ticker. */
+data class TrackPlaybackState(
+    val currentTrackId: String? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false
+)
+
 /**
  * UI-facing playback contract. Keeping Media3 behind this interface makes
  * ViewModel behavior testable without constructing Android media services.

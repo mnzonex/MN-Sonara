@@ -12,6 +12,8 @@ interface LocalLibraryRepository {
     fun observePlaylistTracks(playlistId: String): Flow<List<Track>>
 
     suspend fun setFavorite(trackId: String, favorite: Boolean)
+    suspend fun saveTrack(track: Track)
+    suspend fun removeSavedTrack(trackId: String)
     suspend fun recordLocalPlay(trackId: String, listenedDurationMs: Long = 0L)
     suspend fun createPlaylist(name: String): String
     suspend fun renamePlaylist(playlistId: String, name: String)

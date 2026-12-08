@@ -1,4 +1,4 @@
-package com.mnzonex.sonara.feature.search
+﻿package com.mnzonex.sonara.feature.search
 
 import android.content.Context
 import androidx.core.content.edit
@@ -26,6 +26,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -35,6 +39,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +68,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.mnzonex.sonara.core.designsystem.theme.GlassChip
+import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
+import com.mnzonex.sonara.domain.model.MusicPlaylist
+import com.mnzonex.sonara.feature.player.PlayerGlyph
 import com.mnzonex.sonara.source.youtube.YouTubeMusicCatalogProvider
 import com.mnzonex.sonara.source.youtube.model.AlbumItem
 import com.mnzonex.sonara.source.youtube.model.AlbumPage
@@ -91,7 +102,16 @@ fun YouTubeMusicExplorer(
     onDismiss: () -> Unit,
     onPlayTracks: (List<Song>, Int) -> Unit,
     initialQuery: String = "",
-    initialItem: MusicItem? = null
+    initialItem: MusicItem? = null,
+    playlists: List<MusicPlaylist>,
+    savedTrackIds: Set<String>,
+    onToggleSaved: (Song) -> Unit,
+    onAddToPlaylist: (Song, String) -> Unit,
+    onCreatePlaylist: (String, Song) -> Unit,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    onToggleSong: (Song) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -129,6 +149,8 @@ fun YouTubeMusicExplorer(
     var detailLoading by remember { mutableStateOf(false) }
     var detailError by remember { mutableStateOf(false) }
     var playError by remember { mutableStateOf<String?>(null) }
+    var createPlaylistSong by remember { mutableStateOf<Song?>(null) }
+    var playlistNameDraft by remember { mutableStateOf("") }
 
     fun hideKeyboard() {
         focusManager.clearFocus(force = true)
@@ -314,9 +336,12 @@ fun YouTubeMusicExplorer(
         }
     }
 
-    Surface(
+    GlassPanel(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+        shape = RoundedCornerShape(28.dp),
+        tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.56f),
+        borderAlpha = 0.22f,
+        elevation = 0.dp
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)
@@ -373,7 +398,11 @@ fun YouTubeMusicExplorer(
                     singleLine = true,
                     placeholder = { Text("Songs, artists, albums and more") },
                     leadingIcon = {
-                        Text("⌕", color = MaterialTheme.colorScheme.primary, fontSize = 25.sp)
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submitSearch(query) }),
@@ -390,7 +419,7 @@ fun YouTubeMusicExplorer(
                                     query = ""
                                     submittedQuery = null
                                     results = null
-                                }) { Text("×") }
+                                }) { Text("\u00D7") }
                             }
                             TextButton(
                                 onClick = { submitSearch(query) },
@@ -410,10 +439,11 @@ fun YouTubeMusicExplorer(
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         SEARCH_FILTERS.forEach { option ->
-                            FilterChip(
+                            GlassChip(
+                                label = option.searchLabel(),
                                 selected = filter == option,
                                 onClick = { submitSearch(submittedQuery.orEmpty(), option) },
-                                label = { Text(option.searchLabel()) }
+                                compact = true
                             )
                         }
                     }
@@ -444,7 +474,23 @@ fun YouTubeMusicExplorer(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 items(rows, key = { it.id }) { item ->
-                                    YouTubeMusicItemRow(item) { selectItem(item) }
+                                    YouTubeMusicItemRow(
+                                        item = item,
+                                        onClick = { selectItem(item) },
+                                        showSongMenu = item is Song,
+                                        isSaved = (item as? Song)?.let { provider.mapSong(it).id in savedTrackIds } == true,
+                                        playlists = playlists,
+                                        onToggleSaved = { song -> onToggleSaved(song) },
+                                        onAddToPlaylist = { song, playlistId -> onAddToPlaylist(song, playlistId) },
+                                        onCreatePlaylist = { song ->
+                                            playlistNameDraft = ""
+                                            createPlaylistSong = song
+                                        },
+                                        currentTrackId = currentTrackId,
+                                        isPlaying = isPlaying,
+                                        isBuffering = isBuffering,
+                                        onToggleSong = onToggleSong
+                                    )
                                 }
                             }
                         }
@@ -476,7 +522,23 @@ fun YouTubeMusicExplorer(
                                     )
                                 }
                                 items(suggestionItems, key = { "item:${it.id}" }) { item ->
-                                    YouTubeMusicItemRow(item) { selectItem(item) }
+                                    YouTubeMusicItemRow(
+                                        item = item,
+                                        onClick = { selectItem(item) },
+                                        showSongMenu = item is Song,
+                                        isSaved = (item as? Song)?.let { provider.mapSong(it).id in savedTrackIds } == true,
+                                        playlists = playlists,
+                                        onToggleSaved = { song -> onToggleSaved(song) },
+                                        onAddToPlaylist = { song, playlistId -> onAddToPlaylist(song, playlistId) },
+                                        onCreatePlaylist = { song ->
+                                            playlistNameDraft = ""
+                                            createPlaylistSong = song
+                                        },
+                                        currentTrackId = currentTrackId,
+                                        isPlaying = isPlaying,
+                                        isBuffering = isBuffering,
+                                        onToggleSong = onToggleSong
+                                    )
                                 }
                                 items(suggestions.texts.distinct(), key = { "text:$it" }) { text ->
                                     TextButton(
@@ -485,7 +547,7 @@ fun YouTubeMusicExplorer(
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text("⌕", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
+                                            Text("\u2315", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
                                             Text(
                                                 text,
                                                 modifier = Modifier.weight(1f).padding(start = 12.dp),
@@ -493,7 +555,7 @@ fun YouTubeMusicExplorer(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                            Text("↗", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("\u2197", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }
@@ -561,9 +623,43 @@ fun YouTubeMusicExplorer(
         }
     }
 
+    createPlaylistSong?.let { song ->
+        AlertDialog(
+            onDismissRequest = { createPlaylistSong = null },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
+            title = { Text("Create playlist") },
+            text = {
+                OutlinedTextField(
+                    value = playlistNameDraft,
+                    onValueChange = { playlistNameDraft = it.take(80) },
+                    singleLine = true,
+                    label = { Text("Playlist name") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = playlistNameDraft.isNotBlank(),
+                    onClick = {
+                        onCreatePlaylist(playlistNameDraft.trim(), song)
+                        createPlaylistSong = null
+                        playlistNameDraft = ""
+                    }
+                ) { Text("Create and add") }
+            },
+            dismissButton = {
+                TextButton(onClick = { createPlaylistSong = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     playError?.let { error ->
         AlertDialog(
             onDismissRequest = { playError = null },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
             title = { Text("Could not play this music") },
             text = { Text(error) },
             confirmButton = {
@@ -642,7 +738,7 @@ private fun RecentSearchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "◷",
+            "\u23F2",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 20.sp,
             modifier = Modifier.padding(start = 8.dp, end = 13.dp)
@@ -656,18 +752,41 @@ private fun RecentSearchRow(
             overflow = TextOverflow.Ellipsis
         )
         TextButton(onClick = onForget) {
-            Text("×", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
+            Text("\u00D7", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
         }
     }
 }
 
 @Composable
-private fun YouTubeMusicItemRow(item: MusicItem, onClick: () -> Unit) {
+private fun YouTubeMusicItemRow(
+    item: MusicItem,
+    onClick: () -> Unit,
+    showSongMenu: Boolean = false,
+    isSaved: Boolean = false,
+    playlists: List<MusicPlaylist> = emptyList(),
+    onToggleSaved: (Song) -> Unit = {},
+    onAddToPlaylist: (Song, String) -> Unit = { _, _ -> },
+    onCreatePlaylist: (Song) -> Unit = {},
+    currentTrackId: String? = null,
+    isPlaying: Boolean = false,
+    isBuffering: Boolean = false,
+    onToggleSong: (Song) -> Unit = {}
+) {
     val isArtist = item is ArtistItem
+    val song = item as? Song
+    var menuExpanded by remember(item.id) { mutableStateOf(false) }
+    val isCurrentSong = song?.let { "youtube_music:" + it.id == currentTrackId } == true
+
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        borderAlpha = 0.12f,
+        elevation = 3.dp
+    ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+        modifier = Modifier.fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 8.dp),
+            .padding(horizontal = 7.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -684,7 +803,7 @@ private fun YouTubeMusicItemRow(item: MusicItem, onClick: () -> Unit) {
                     contentScale = ContentScale.Crop
                 )
             } else {
-                Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 25.sp)
+                Text("\u266B", color = MaterialTheme.colorScheme.primary, fontSize = 25.sp)
             }
         }
         Column(
@@ -707,13 +826,82 @@ private fun YouTubeMusicItemRow(item: MusicItem, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            if (item is Song) "▶" else "›",
-            color = MaterialTheme.colorScheme.primary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
+
+        if (song != null) {
+            IconButton(
+                onClick = { onToggleSong(song) },
+                modifier = Modifier.size(42.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (isCurrentSong && isBuffering) {
+                        CircularProgressIndicator(Modifier.size(27.dp), strokeWidth = 2.dp)
+                    } else if (isCurrentSong && isPlaying) {
+                        PlayerGlyph(kind = "pause", tint = MaterialTheme.colorScheme.primary, size = 20.dp)
+                    } else {
+                        PlayerGlyph(kind = "play", tint = MaterialTheme.colorScheme.primary, size = 20.dp)
+                    }
+                }
+            }
+            if (showSongMenu) {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "Song actions",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (isSaved) "Remove from Library" else "Add to Library") },
+                            onClick = {
+                                menuExpanded = false
+                                onToggleSaved(song)
+                            }
+                        )
+                        if (playlists.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("ADD TO PLAYLIST", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+                                enabled = false,
+                                onClick = {}
+                            )
+                            playlists.forEach { playlist ->
+                                DropdownMenuItem(
+                                    text = { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onAddToPlaylist(song, playlist.id)
+                                    }
+                                )
+                            }
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Create playlist...") },
+                            onClick = {
+                                menuExpanded = false
+                                onCreatePlaylist(song)
+                            }
+                        )
+                    }
+                }
+            }
+        } else {
+            Text(
+                "\u203A",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+        }
+    }
     }
 }
 
@@ -740,7 +928,7 @@ private fun AlbumDetail(
                 )
                 Text(
                     listOfNotNull(page.album.artistLine.takeIf(String::isNotBlank), page.album.year)
-                        .joinToString(" · "),
+                        .joinToString(" | "),
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
                     fontSize = 12.sp
                 )
@@ -749,14 +937,14 @@ private fun AlbumDetail(
         }
         Spacer(Modifier.height(12.dp))
         Button(onClick = onPlayAll, enabled = page.songs.isNotEmpty(), shape = RoundedCornerShape(22.dp)) {
-            Text("▶  Play album")
+            Text("\u25B6  Play album")
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 10.dp, bottom = 30.dp)
         ) {
             items(page.songs, key = { it.id }) { song ->
-                YouTubeMusicItemRow(song) { onSong(song) }
+                YouTubeMusicItemRow(song, onClick = { onSong(song) })
             }
         }
     }
@@ -816,11 +1004,11 @@ private fun ArtistDetail(
                         TextButton(
                             onClick = { onPlay(songs) },
                             enabled = songs.isNotEmpty()
-                        ) { Text("▶  Play songs") }
+                        ) { Text("\u25B6  Play songs") }
                     }
                 }
                 items(shelf.items, key = { it.id }) { item ->
-                    YouTubeMusicItemRow(item) { onItem(item) }
+                    YouTubeMusicItemRow(item, onClick = { onItem(item) })
                 }
             }
         }
@@ -858,14 +1046,14 @@ private fun PlaylistDetail(
         }
         Spacer(Modifier.height(12.dp))
         Button(onClick = onPlayAll, enabled = page.songs.isNotEmpty(), shape = RoundedCornerShape(22.dp)) {
-            Text("▶  Play playlist")
+            Text("\u25B6  Play playlist")
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 10.dp, bottom = 30.dp)
         ) {
             items(page.songs, key = { it.id }) { song ->
-                YouTubeMusicItemRow(song) { onSong(song) }
+                YouTubeMusicItemRow(song, onClick = { onSong(song) })
             }
         }
     }
@@ -891,7 +1079,7 @@ private fun Artwork(
                 contentScale = ContentScale.Crop
             )
         } else {
-            Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 35.sp)
+            Text("\u266B", color = MaterialTheme.colorScheme.primary, fontSize = 35.sp)
         }
     }
 }
@@ -903,8 +1091,8 @@ private fun MusicItem.subtitleLine(): String = when (this) {
             val seconds = (duration / 1000).coerceAtLeast(0L)
             "%d:%02d".format(seconds / 60, seconds % 60)
         }
-    ).joinToString(" · ").ifBlank { "Song" }
-    is AlbumItem -> listOfNotNull(artistLine.takeIf(String::isNotBlank), year).joinToString(" · ").ifBlank { "Album" }
+    ).joinToString(" | ").ifBlank { "Song" }
+    is AlbumItem -> listOfNotNull(artistLine.takeIf(String::isNotBlank), year).joinToString(" | ").ifBlank { "Album" }
     is ArtistItem -> subtitle?.ifBlank { null } ?: "Artist"
     is PlaylistItem -> subtitle?.ifBlank { null } ?: "Playlist"
 }

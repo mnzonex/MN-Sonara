@@ -1,6 +1,8 @@
 package com.mnzonex.sonara.feature.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,9 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
-import com.mnzonex.sonara.R
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -26,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,14 +39,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.filled.PlayArrow
+import com.mnzonex.sonara.core.designsystem.theme.GlassChip
+import com.mnzonex.sonara.core.designsystem.theme.GlassIconButton
+import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
+import com.mnzonex.sonara.core.designsystem.theme.GlassSectionTitle
+import com.mnzonex.sonara.feature.player.TrackArtwork
 import com.mnzonex.sonara.source.youtube.model.AlbumItem
 import com.mnzonex.sonara.source.youtube.model.ArtistItem
 import com.mnzonex.sonara.source.youtube.model.Category
@@ -53,8 +63,6 @@ import com.mnzonex.sonara.source.youtube.model.MusicItem
 import com.mnzonex.sonara.source.youtube.model.PlaylistItem
 import com.mnzonex.sonara.source.youtube.model.Shelf
 import com.mnzonex.sonara.source.youtube.model.Song
-import com.mnzonex.sonara.domain.model.Track
-import com.mnzonex.sonara.feature.player.TrackArtwork
 
 @Composable
 fun YouTubeMusicHomeTab(
@@ -63,20 +71,21 @@ fun YouTubeMusicHomeTab(
     isLoading: Boolean,
     error: String?,
     selectedCategory: Category?,
-    recentlyPlayed: List<Track>,
-    mostPlayed: List<Track>,
-    onPlayLocalTrack: (Track) -> Unit,
     onSearch: (String) -> Unit,
     onOpenItem: (MusicItem) -> Unit,
     onOpenCategory: (Category) -> Unit,
     onBackFromCategory: () -> Unit,
     onRetry: () -> Unit
 ) {
-    val context = LocalContext.current
+    val coverSize = (LocalConfiguration.current.screenWidthDp.dp * 0.43f).coerceIn(132.dp, 172.dp)
+    val visibleShelves = remember(shelves) {
+        shelves.filter { it.items.isNotEmpty() }
+            .map { shelf -> shelf to shelf.items.distinctBy { it.id } }
+    }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 18.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 30.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         item {
@@ -88,83 +97,42 @@ fun YouTubeMusicHomeTab(
                     Text(
                         text = "sonara",
                         color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 25.sp,
+                        fontSize = 27.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.6).sp
+                        letterSpacing = (-0.9).sp
                     )
                     Text(
-                        text = "MUSIC FOR YOUR MOMENT",
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                        text = "YOUR WORLD. YOUR SOUND.",
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
                         fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.8.sp
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.65.sp
                     )
                 }
-                Image(
-                    painter = painterResource(R.drawable.sonara_glass_icon),
-                    contentDescription = "MN Sonara",
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(13.dp))
+                GlassIconButton(
+                    onClick = { onSearch("") },
+                    icon = Icons.Outlined.Search,
+                    contentDescription = "Search music",
+                    size = 50.dp,
+                    iconSize = 23.dp
                 )
             }
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
                     text = if (selectedCategory == null) "Discover" else selectedCategory.title,
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 22.sp,
-                    lineHeight = 27.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.45).sp
+                    fontSize = 29.sp,
+                    lineHeight = 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.95).sp
                 )
-                Surface(
-                    onClick = { onSearch("") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(25.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 17.dp, vertical = 17.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("⌕", color = MaterialTheme.colorScheme.primary, fontSize = 25.sp)
-                        Text(
-                            "Songs, artists, albums and more",
-                            modifier = Modifier.weight(1f).padding(start = 10.dp),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
-                            fontSize = 14.sp
-                        )
-                        Text(
-                            "SEARCH",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        if (selectedCategory == null && recentlyPlayed.isNotEmpty()) {
-            item {
-                LocalTrackShelf(
-                    title = "Recently played",
-                    tracks = recentlyPlayed.take(12),
-                    onPlay = onPlayLocalTrack
-                )
-            }
-        }
-
-        if (selectedCategory == null && mostPlayed.isNotEmpty()) {
-            item {
-                LocalTrackShelf(
-                    title = "Your rotation",
-                    tracks = mostPlayed.take(12),
-                    onPlay = onPlayLocalTrack
+                Text(
+                    if (selectedCategory == null) "Find the sound that feels like you." else "Explore the collection.",
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
+                    fontSize = 13.sp
                 )
             }
         }
@@ -188,26 +156,25 @@ fun YouTubeMusicHomeTab(
                     SectionHeading("Explore")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         items(shortcuts, key = { it.browseId }) { category ->
-                            Surface(
-                                onClick = { onOpenCategory(category) },
-                                shape = RoundedCornerShape(22.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
-                            ) {
-                                Text(
-                                    category.title,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
+                            GlassChip(
+                                label = category.title,
+                                selected = false,
+                                onClick = { onOpenCategory(category) }
+                            )
                         }
                     }
                 }
             }
         }
 
-        if (isLoading && shelves.isEmpty() && recentlyPlayed.isEmpty() && mostPlayed.isEmpty()) {
+        val featuredItem = visibleShelves.firstOrNull()?.second?.firstOrNull()
+        if (featuredItem != null && selectedCategory == null) {
+            item(key = "sonara-featured-\u0024{featuredItem.id}") {
+                FeaturedMusicCard(item = featuredItem, onClick = { onOpenItem(featuredItem) })
+            }
+        }
+
+        if (isLoading && shelves.isEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -243,11 +210,12 @@ fun YouTubeMusicHomeTab(
             }
         }
 
-        if (error != null && shelves.isEmpty() && recentlyPlayed.isEmpty() && mostPlayed.isEmpty()) {
+        if (error != null && shelves.isEmpty()) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                GlassPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(25.dp),
+                    borderAlpha = 0.24f
                 ) {
                     Column(
                         Modifier.fillMaxWidth().padding(18.dp),
@@ -256,7 +224,7 @@ fun YouTubeMusicHomeTab(
                         Text("Couldn’t load YouTube Music", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text(error, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 12.sp)
                         Text(
-                            "TRY AGAIN",
+                            "TRY AGAIN  ↗",
                             Modifier.clickable(onClick = onRetry).padding(vertical = 5.dp),
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
@@ -277,27 +245,27 @@ fun YouTubeMusicHomeTab(
             }
         }
 
-        items(shelves.filter { it.items.isNotEmpty() }, key = { it.title + (it.subtitle ?: "") }) { shelf ->
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(visibleShelves, key = { it.first.title + (it.first.subtitle ?: "") }) { (shelf, shelfItems) ->
+            val itemsForShelf = if (shelfItems.firstOrNull()?.id == featuredItem?.id) {
+                shelfItems.drop(1)
+            } else {
+                shelfItems
+            }
+            if (itemsForShelf.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        SectionHeading(shelf.title)
-                        shelf.subtitle?.takeIf(String::isNotBlank)?.let {
-                            Text(
-                                it,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.52f),
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
+                    GlassSectionTitle(
+                        title = shelf.title,
+                        subtitle = shelf.subtitle
+                    )
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                    items(shelf.items.distinctBy { it.id }, key = { it.id }) { item ->
+                    items(itemsForShelf, key = { it.id }) { item ->
                         MusicCoverTile(
                             item = item,
+                            coverSize = coverSize,
                             onClick = { onOpenItem(item) }
                         )
                     }
@@ -308,69 +276,101 @@ fun YouTubeMusicHomeTab(
 }
 
 @Composable
-private fun LocalTrackShelf(
-    title: String,
-    tracks: List<Track>,
-    onPlay: (Track) -> Unit
+private fun SectionHeading(title: String) {
+    GlassSectionTitle(title = title)
+}
+
+@Composable
+private fun FeaturedMusicCard(
+    item: MusicItem,
+    onClick: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        SectionHeading(title)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-            items(tracks.distinctBy(Track::id), key = Track::id) { track ->
-                Column(
-                    modifier = Modifier
-                        .width(142.dp)
-                        .clickable { onPlay(track) },
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    TrackArtwork(
-                        artworkUri = track.artworkUri,
-                        sourceUri = track.playbackUri,
-                        description = "Artwork for ${track.title}",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(17.dp))
+    val subtitle = when (item) {
+        is Song -> item.artistLine.ifBlank { "SONARA PICK" }
+        is AlbumItem -> item.artistLine.ifBlank { "ALBUM" }
+        is ArtistItem -> item.subtitle.orEmpty().ifBlank { "ARTIST" }
+        is PlaylistItem -> item.subtitle.orEmpty().ifBlank { "PLAYLIST" }
+    }
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth().height(224.dp),
+        shape = RoundedCornerShape(29.dp),
+        borderAlpha = 0.34f,
+        elevation = 15.dp
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            TrackArtwork(
+                artworkUri = item.thumbnail,
+                sourceUri = null,
+                description = "Featured ${item.title}",
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(29.dp)
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.06f),
+                        0.38f to Color.Black.copy(alpha = 0.22f),
+                        1f to Color.Black.copy(alpha = 0.86f)
                     )
-                    Text(
-                        track.title,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        minLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        track.artist,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.52f),
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                )
+            )
+            Surface(
+                modifier = Modifier.align(Alignment.TopStart).padding(15.dp),
+                shape = RoundedCornerShape(50),
+                color = Color.Black.copy(alpha = 0.30f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+            ) {
+                Text(
+                    "MADE FOR THIS MOMENT",
+                    Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    color = Color.White,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.15.sp
+                )
             }
+            Column(
+                modifier = Modifier.align(Alignment.BottomStart)
+                    .fillMaxWidth(0.76f)
+                    .padding(start = 18.dp, end = 8.dp, bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    item.title,
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    subtitle,
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            GlassIconButton(
+                onClick = onClick,
+                icon = Icons.Filled.PlayArrow,
+                contentDescription = "Open ${item.title}",
+                modifier = Modifier.align(Alignment.BottomEnd).padding(17.dp),
+                selected = true,
+                size = 52.dp,
+                iconSize = 29.dp
+            )
         }
     }
 }
 
 @Composable
-private fun SectionHeading(title: String) {
-    Text(
-        title,
-        color = MaterialTheme.colorScheme.onBackground,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.25).sp
-    )
-}
-
-@Composable
 private fun MusicCoverTile(
     item: MusicItem,
+    coverSize: Dp,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
     val artist = item is ArtistItem
     val coverShape = if (artist) CircleShape else RoundedCornerShape(18.dp)
     val subtitle = when (item) {
@@ -382,33 +382,36 @@ private fun MusicCoverTile(
 
     Column(
         modifier = Modifier
-            .width(148.dp)
+            .width(coverSize)
             .clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(148.dp)
+                .fillMaxWidth()
+                .aspectRatio(1f)
                 .clip(coverShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.28f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.08f)
+                        )
+                    ),
+                    coverShape
+                ),
             contentAlignment = Alignment.Center
         ) {
-            val imageRequest = remember(item.thumbnail) {
-                ImageRequest.Builder(context)
-                    .data(item.thumbnail)
-                    .crossfade(180)
-                    .build()
-            }
-            if (!item.thumbnail.isNullOrBlank()) {
-                AsyncImage(
-                    model = imageRequest,
-                    contentDescription = item.title,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 36.sp)
-            }
+            TrackArtwork(
+                artworkUri = item.thumbnail,
+                sourceUri = null,
+                description = item.title,
+                modifier = Modifier.fillMaxSize(),
+                shape = coverShape
+            )
             if (item is Song) {
                 Surface(
                     modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp),

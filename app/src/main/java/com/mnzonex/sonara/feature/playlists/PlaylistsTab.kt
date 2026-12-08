@@ -1,4 +1,4 @@
-package com.mnzonex.sonara.feature.playlists
+﻿package com.mnzonex.sonara.feature.playlists
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,8 +14,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -34,6 +37,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import com.mnzonex.sonara.core.designsystem.theme.GlassChip
+import com.mnzonex.sonara.core.designsystem.theme.GlassIconButton
+import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
+import com.mnzonex.sonara.core.player.TrackPlaybackState
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.feature.home.HomeViewModel
 import com.mnzonex.sonara.feature.home.TrackRow
@@ -46,7 +57,7 @@ fun PlaylistsTab(
     onGoToLibrary: () -> Unit
 ) {
     val playlists by viewModel.playlists.collectAsState()
-    val playback by viewModel.playbackState.collectAsState()
+    val playback by viewModel.trackPlaybackState.collectAsState()
     var query by remember { mutableStateOf("") }
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -72,9 +83,9 @@ fun PlaylistsTab(
                 Text(
                     if (selectedPlaylistId == null) "Your playlists" else "Playlist",
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.7).sp
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.95).sp
                 )
                 Text(
                     if (selectedPlaylistId == null) "${playlists.size} collections" else "${selectedTracks.size} songs",
@@ -85,10 +96,17 @@ fun PlaylistsTab(
             if (selectedPlaylistId != null) {
                 TextButton(onClick = { selectedPlaylistId = null }) { Text("Done") }
             } else {
-                Button(onClick = {
-                    nameDraft = ""
-                    showCreateDialog = true
-                }) { Text("New") }
+                GlassIconButton(
+                    onClick = {
+                        nameDraft = ""
+                        showCreateDialog = true
+                    },
+                    icon = Icons.Filled.Add,
+                    contentDescription = "Create playlist",
+                    selected = true,
+                    size = 50.dp,
+                    iconSize = 24.dp
+                )
             }
         }
 
@@ -97,10 +115,23 @@ fun PlaylistsTab(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(22.dp),
                 singleLine = true,
                 placeholder = { Text("Find a playlist") },
-                leadingIcon = { Text("⌕", color = MaterialTheme.colorScheme.primary, fontSize = 23.sp) }
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.48f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.48f)
+                )
             )
             if (visiblePlaylists.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -111,10 +142,11 @@ fun PlaylistsTab(
                         Surface(
                             modifier = Modifier.size(66.dp),
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 30.sp)
+                                Text("\u266B", color = MaterialTheme.colorScheme.primary, fontSize = 30.sp)
                             }
                         }
                         Text(
@@ -200,6 +232,9 @@ fun PlaylistsTab(
     if (showCreateDialog) {
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
             title = { Text("Create playlist") },
             text = {
                 OutlinedTextField(
@@ -228,6 +263,9 @@ fun PlaylistsTab(
     editingPlaylist?.let { playlist ->
         AlertDialog(
             onDismissRequest = { editingPlaylist = null },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
             title = { Text("Rename playlist") },
             text = {
                 OutlinedTextField(
@@ -251,8 +289,11 @@ fun PlaylistsTab(
     deleteCandidate?.let { playlist ->
         AlertDialog(
             onDismissRequest = { deleteCandidate = null },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
             title = { Text("Delete playlist?") },
-            text = { Text("“${playlist.name}” will be removed. Your music files will not be deleted.") },
+            text = { Text("\"${playlist.name}\" will be removed. Your music files will not be deleted.") },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deletePlaylist(playlist.id)
@@ -272,10 +313,11 @@ private fun PlaylistLine(
     onDelete: () -> Unit
 ) {
     var expanded by remember(playlist.id) { mutableStateOf(false) }
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(19.dp),
-        modifier = Modifier.fillMaxWidth()
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        borderAlpha = 0.21f,
+        elevation = 7.dp
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
@@ -287,7 +329,7 @@ private fun PlaylistLine(
                 shape = RoundedCornerShape(15.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 26.sp)
+                    Text("\u266B", color = MaterialTheme.colorScheme.primary, fontSize = 26.sp)
                 }
             }
             Column(
@@ -311,7 +353,12 @@ private fun PlaylistLine(
             TextButton(onClick = onOpen) { Text("Open") }
             Box {
                 IconButton(onClick = { expanded = true }) {
-                    Text("⋮", color = MaterialTheme.colorScheme.onSurface, fontSize = 21.sp)
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = "Playlist actions",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
                 androidx.compose.material3.DropdownMenu(
                     expanded = expanded,

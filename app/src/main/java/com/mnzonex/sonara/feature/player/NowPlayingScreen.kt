@@ -1,6 +1,12 @@
-package com.mnzonex.sonara.feature.player
+﻿package com.mnzonex.sonara.feature.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -26,7 +32,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -42,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,10 +61,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.mnzonex.sonara.core.designsystem.theme.AuroraBackdrop
+import com.mnzonex.sonara.core.designsystem.theme.GlassChip
+import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
@@ -89,7 +103,6 @@ fun NowPlayingScreen(
     onCreatePlaylist: (String, Track) -> Unit,
     onPlayYouTubeQueue: (List<Song>, Int) -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
 
     val videoId = remember(playback.sourceUri) {
         playback.sourceUri
@@ -122,6 +135,8 @@ fun NowPlayingScreen(
     var selectedPanel by remember(playback.currentTrackId) {
         mutableStateOf(PlayerPanel.UP_NEXT)
     }
+    var panelExpanded by remember(playback.currentTrackId) { mutableStateOf(false) }
+    BackHandler(onBack = { if (panelExpanded) panelExpanded = false else onDismiss() })
     var nextSongs by remember(videoId) { mutableStateOf<List<Song>>(emptyList()) }
     var lyricsBrowseId by remember(videoId) { mutableStateOf<String?>(null) }
     var relatedBrowseId by remember(videoId) { mutableStateOf<String?>(null) }
@@ -231,10 +246,8 @@ fun NowPlayingScreen(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AuroraBackdrop()
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -301,7 +314,7 @@ fun NowPlayingScreen(
                         .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (selectedPanel != PlayerPanel.LYRICS) Column(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .pointerInput(playback.currentTrackId) {
@@ -334,8 +347,9 @@ fun NowPlayingScreen(
                                 .fillMaxWidth()
                                 .heightIn(max = 290.dp)
                                 .aspectRatio(1f)
-                                .padding(horizontal = 8.dp)
-                                .clip(RoundedCornerShape(24.dp))
+                                .padding(horizontal = 7.dp)
+                                .clip(RoundedCornerShape(32.dp)),
+                            shape = RoundedCornerShape(32.dp)
                         )
                         Spacer(Modifier.height(22.dp))
                         Text(
@@ -359,48 +373,7 @@ fun NowPlayingScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PlayerPanel.entries.forEach { panel ->
-                            GlassPlayerChip(
-                                label = panel.label,
-                                selected = selectedPanel == panel,
-                                onClick = { selectedPanel = panel }
-                            )
-                        }
-                    }
-
-                    when (selectedPanel) {
-                        PlayerPanel.LYRICS -> LyricsPanel(
-                            isYouTubeMusic = videoId != null,
-                            loading = lyricsLoading,
-                            error = lyricsError,
-                            lyrics = lyricsText,
-                            source = lyricsSource
-                        )
-                        PlayerPanel.UP_NEXT -> UpNextPanel(
-                            isYouTubeMusic = videoId != null,
-                            loading = queueLoading,
-                            error = queueError,
-                            songs = nextSongs,
-                            onPlay = { index ->
-                                if (nextSongs.isNotEmpty()) onPlayYouTubeQueue(nextSongs, index)
-                            }
-                        )
-                        PlayerPanel.RELATED -> RelatedPanel(
-                            isYouTubeMusic = videoId != null,
-                            loading = relatedLoading,
-                            error = relatedError,
-                            songs = relatedSongs,
-                            onPlay = { index ->
-                                relatedSongs.getOrNull(index)?.let { onPlayYouTubeQueue(listOf(it), 0) }
-                            }
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
 
                 PlayerTransportControls(
@@ -412,6 +385,92 @@ fun NowPlayingScreen(
                     onToggleShuffle = onToggleShuffle,
                     onCycleRepeatMode = onCycleRepeatMode
                 )
+
+                AnimatedVisibility(
+                    visible = panelExpanded,
+                    enter = slideInVertically(
+                        animationSpec = tween(220),
+                        initialOffsetY = { height -> height / 2 }
+                    ) + fadeIn(animationSpec = tween(160)),
+                    exit = slideOutVertically(
+                        animationSpec = tween(180),
+                        targetOffsetY = { height -> height / 2 }
+                    ) + fadeOut(animationSpec = tween(120))
+                ) {
+                    GlassPanel(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 230.dp),
+                        shape = RoundedCornerShape(28.dp),
+                        borderAlpha = 0.28f,
+                        elevation = 11.dp
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                selectedPanel.label.uppercase(),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            when (selectedPanel) {
+                                PlayerPanel.LYRICS -> LyricsPanel(
+                                    isYouTubeMusic = videoId != null,
+                                    loading = lyricsLoading,
+                                    error = lyricsError,
+                                    lyrics = lyricsText,
+                                    source = lyricsSource
+                                )
+                                PlayerPanel.UP_NEXT -> UpNextPanel(
+                                    isYouTubeMusic = videoId != null,
+                                    loading = queueLoading,
+                                    error = queueError,
+                                    songs = nextSongs,
+                                    onPlay = { index ->
+                                        if (nextSongs.isNotEmpty()) onPlayYouTubeQueue(nextSongs, index)
+                                    }
+                                )
+                                PlayerPanel.RELATED -> RelatedPanel(
+                                    isYouTubeMusic = videoId != null,
+                                    loading = relatedLoading,
+                                    error = relatedError,
+                                    songs = relatedSongs,
+                                    onPlay = { index ->
+                                        relatedSongs.getOrNull(index)?.let {
+                                            onPlayYouTubeQueue(listOf(it), 0)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PlayerPanel.entries.forEach { panel ->
+                        GlassPlayerChip(
+                            label = panel.label,
+                            selected = selectedPanel == panel && panelExpanded,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                if (selectedPanel == panel && panelExpanded) {
+                                    panelExpanded = false
+                                } else {
+                                    selectedPanel = panel
+                                    panelExpanded = true
+                                }
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(5.dp))
             }
         }
     }
@@ -419,6 +478,9 @@ fun NowPlayingScreen(
     if (showSaveDialog) {
         AlertDialog(
             onDismissRequest = { showSaveDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
             title = { Text("Save to playlist") },
             text = {
                 if (playlists.isEmpty()) {
@@ -459,6 +521,9 @@ fun NowPlayingScreen(
     if (showCreatePlaylist) {
         AlertDialog(
             onDismissRequest = { showCreatePlaylist = false },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
             title = { Text("Create playlist") },
             text = {
                 OutlinedTextField(
@@ -488,28 +553,15 @@ fun NowPlayingScreen(
 private fun GlassPlayerChip(
     label: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    Surface(
+    GlassChip(
+        label = label,
+        selected = selected,
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) accent.copy(alpha = 0.18f)
-        else MaterialTheme.colorScheme.surface.copy(alpha = 0.58f),
-        border = BorderStroke(
-            1.dp,
-            if (selected) accent.copy(alpha = 0.56f)
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-        )
-    ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-            color = if (selected) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-        )
-    }
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -544,7 +596,7 @@ private fun LyricsPanel(
             loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Text(
-                    "  Loading lyrics…",
+                    "  Loading lyrics...",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )
@@ -612,7 +664,7 @@ private fun RelatedPanel(
             loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
                 Text(
-                    "  Finding similar music…",
+                    "  Finding similar music...",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
                 )
@@ -627,7 +679,7 @@ private fun RelatedPanel(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
                 fontSize = 13.sp
             )
-            else -> songs.take(24).forEachIndexed { index, song ->
+            else -> songs.take(8).forEachIndexed { index, song ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -662,7 +714,7 @@ private fun RelatedPanel(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text("▶", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                    Text("\u25B6", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                 }
             }
         }
@@ -689,7 +741,7 @@ private fun UpNextPanel(
             )
             loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
-                Text("  Loading what's next…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                Text("  Loading what is next...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
             error != null -> Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             songs.isEmpty() -> Text(
@@ -697,7 +749,7 @@ private fun UpNextPanel(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
                 fontSize = 13.sp
             )
-            else -> songs.take(30).forEachIndexed { index, song ->
+            else -> songs.take(8).forEachIndexed { index, song ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -732,8 +784,117 @@ private fun UpNextPanel(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text("▶", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                    Text("\u25B6", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PlayerGlyph(
+    kind: String,
+    tint: Color,
+    size: Dp = 23.dp
+) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = this.size.minDimension * 0.09f
+        when (kind) {
+            "play" -> {
+                val path = Path().apply {
+                    moveTo(w * 0.28f, h * 0.16f)
+                    lineTo(w * 0.82f, h * 0.5f)
+                    lineTo(w * 0.28f, h * 0.84f)
+                    close()
+                }
+                drawPath(path, tint)
+            }
+            "pause" -> {
+                drawRoundRect(tint, topLeft = androidx.compose.ui.geometry.Offset(w * 0.23f, h * 0.18f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.19f, h * 0.64f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(stroke))
+                drawRoundRect(tint, topLeft = androidx.compose.ui.geometry.Offset(w * 0.58f, h * 0.18f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.19f, h * 0.64f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(stroke))
+            }
+            "previous", "next" -> {
+                val previous = kind == "previous"
+                val barX = if (previous) 0.19f else 0.73f
+                drawRoundRect(
+                    tint,
+                    topLeft = androidx.compose.ui.geometry.Offset(w * barX, h * 0.20f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.09f, h * 0.60f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(stroke)
+                )
+                val path = Path().apply {
+                    if (previous) {
+                        moveTo(w * 0.78f, h * 0.18f)
+                        lineTo(w * 0.32f, h * 0.5f)
+                        lineTo(w * 0.78f, h * 0.82f)
+                    } else {
+                        moveTo(w * 0.22f, h * 0.18f)
+                        lineTo(w * 0.68f, h * 0.5f)
+                        lineTo(w * 0.22f, h * 0.82f)
+                    }
+                    close()
+                }
+                drawPath(path, tint)
+            }
+            "shuffle" -> {
+                val first = Path().apply {
+                    moveTo(w * 0.12f, h * 0.25f)
+                    lineTo(w * 0.34f, h * 0.25f)
+                    lineTo(w * 0.66f, h * 0.72f)
+                    lineTo(w * 0.86f, h * 0.72f)
+                }
+                val second = Path().apply {
+                    moveTo(w * 0.12f, h * 0.75f)
+                    lineTo(w * 0.34f, h * 0.75f)
+                    lineTo(w * 0.66f, h * 0.28f)
+                    lineTo(w * 0.86f, h * 0.28f)
+                }
+                drawPath(first, tint, style = Stroke(width = stroke))
+                drawPath(second, tint, style = Stroke(width = stroke))
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.69f, h * 0.15f), androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.28f), strokeWidth = stroke)
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.69f, h * 0.41f), androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.28f), strokeWidth = stroke)
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.69f, h * 0.59f), androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.72f), strokeWidth = stroke)
+                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.69f, h * 0.85f), androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.72f), strokeWidth = stroke)
+            }
+            "repeat" -> {
+                // Two opposing horizontal arrows are the conventional music repeat symbol,
+                // not a circular refresh/retry glyph.
+                val upper = Path().apply {
+                    moveTo(w * 0.12f, h * 0.34f)
+                    lineTo(w * 0.78f, h * 0.34f)
+                    moveTo(w * 0.64f, h * 0.20f)
+                    lineTo(w * 0.80f, h * 0.34f)
+                    lineTo(w * 0.64f, h * 0.48f)
+                }
+                val lower = Path().apply {
+                    moveTo(w * 0.88f, h * 0.66f)
+                    lineTo(w * 0.22f, h * 0.66f)
+                    moveTo(w * 0.36f, h * 0.52f)
+                    lineTo(w * 0.20f, h * 0.66f)
+                    lineTo(w * 0.36f, h * 0.80f)
+                }
+                drawPath(
+                    upper,
+                    tint,
+                    style = Stroke(
+                        width = stroke,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round
+                    )
+                )
+                drawPath(
+                    lower,
+                    tint,
+                    style = Stroke(
+                        width = stroke,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round
+                    )
+                )
             }
         }
     }
@@ -759,8 +920,14 @@ private fun PlayerTransportControls(
         if (!isSeeking) sliderPosition = playback.positionMs.toFloat()
     }
 
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        shape = RoundedCornerShape(28.dp),
+        borderAlpha = 0.20f,
+        elevation = 8.dp
+    ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Slider(
             value = sliderPosition.coerceIn(0f, duration.coerceAtLeast(1L).toFloat()),
@@ -802,18 +969,19 @@ private fun PlayerTransportControls(
                 onClick = onToggleShuffle,
                 modifier = Modifier.size(42.dp).semantics { contentDescription = "Shuffle" }
             ) {
-                Text(
-                    "⤨",
-                    color = if (playback.shuffleEnabled) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.66f),
-                    fontSize = 25.sp
+                PlayerGlyph(
+                    kind = "shuffle",
+                    tint = if (playback.shuffleEnabled) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.66f)
                 )
             }
 
             IconButton(
                 onClick = onPrevious,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Previous track" }
-            ) { Text("|‹", color = MaterialTheme.colorScheme.onBackground, fontSize = 25.sp) }
+            ) {
+                PlayerGlyph(kind = "previous", tint = MaterialTheme.colorScheme.onBackground, size = 27.dp)
+            }
 
             Surface(
                 onClick = onTogglePlayback,
@@ -834,12 +1002,16 @@ private fun PlayerTransportControls(
                             strokeWidth = 2.dp
                         )
                     }
-                    Text(
-                        if (playback.isPlaying || playback.isBuffering) "\u275A\u275A" else "\u25B6",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    if (playback.isPlaying || playback.isBuffering) {
+                        PlayerGlyph(kind = "pause", tint = MaterialTheme.colorScheme.onPrimary, size = 29.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = "Play",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(37.dp)
+                        )
+                    }
                 }
             }
 
@@ -847,7 +1019,9 @@ private fun PlayerTransportControls(
                 onClick = onNext,
                 enabled = playback.currentIndex >= 0 && playback.currentIndex < playback.queueSize - 1,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Next track" }
-            ) { Text("›|", color = MaterialTheme.colorScheme.onBackground, fontSize = 25.sp) }
+            ) {
+                PlayerGlyph(kind = "next", tint = MaterialTheme.colorScheme.onBackground, size = 27.dp)
+            }
 
             IconButton(
                 onClick = onCycleRepeatMode,
@@ -859,16 +1033,23 @@ private fun PlayerTransportControls(
                     }
                 }
             ) {
-                Text(
-                    if (playback.repeatMode == 1) "↻¹" else "↻",
-                    color = if (playback.repeatMode == 0) {
+                Box(contentAlignment = Alignment.Center) {
+                    val repeatTint = if (playback.repeatMode == 0) {
                         MaterialTheme.colorScheme.onBackground.copy(alpha = 0.66f)
                     } else {
                         MaterialTheme.colorScheme.primary
-                    },
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                    }
+                    PlayerGlyph(kind = "repeat", tint = repeatTint, size = 23.dp)
+                    if (playback.repeatMode == 1) {
+                        Text(
+                            "1",
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                            color = repeatTint,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
 
@@ -882,6 +1063,7 @@ private fun PlayerTransportControls(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
     }
 }
 

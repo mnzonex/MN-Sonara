@@ -1,4 +1,4 @@
-package com.mnzonex.sonara.feature.home
+﻿package com.mnzonex.sonara.feature.home
 
 import android.Manifest
 import android.content.Intent
@@ -9,7 +9,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,6 +35,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,18 +67,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
+import com.mnzonex.sonara.core.player.TrackPlaybackState
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
+import com.mnzonex.sonara.feature.player.PlayerGlyph
+import com.mnzonex.sonara.core.designsystem.theme.GlassChip
+import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
+import com.mnzonex.sonara.core.designsystem.theme.GlassSectionTitle
 import com.mnzonex.sonara.feature.player.TrackArtwork
 import kotlinx.coroutines.flow.flowOf
 
 private enum class LibrarySection(val label: String) {
     SONGS("Songs"),
+    FAVORITES("Favorites"),
     ARTISTS("Artists"),
     ALBUMS("Albums"),
     FOLDERS("Folders"),
     GENRES("Genres"),
-    FAVORITES("Favorites"),
     RECENT("Recently played"),
     MOST_PLAYED("Most played"),
     RECENTLY_ADDED("Recently added"),
@@ -84,8 +92,8 @@ private enum class LibrarySection(val label: String) {
 }
 
 private enum class LibrarySort(val label: String) {
-    TITLE_AZ("Title A–Z"),
-    TITLE_ZA("Title Z–A"),
+    TITLE_AZ("Title A-Z"),
+    TITLE_ZA("Title Z-A"),
     ARTIST("Artist"),
     RECENTLY_PLAYED("Recently played"),
     RECENTLY_ADDED("Recently added"),
@@ -105,7 +113,7 @@ fun LibraryScreen(
     onOpenNowPlaying: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
-    val playback by viewModel.playbackState.collectAsState()
+    val playback by viewModel.trackPlaybackState.collectAsState()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var selectedSection by remember { mutableStateOf(LibrarySection.SONGS) }
@@ -128,31 +136,37 @@ fun LibraryScreen(
     }
     val selectedPlaylistTracks by playlistTracksFlow.collectAsState(initial = emptyList())
 
+    val visibleTracks = if (state.hasAudioAccess) state.tracks else emptyList()
+    val visibleFavoriteTracks = favoriteTracks.filter { !it.isLocal || state.hasAudioAccess }
+    // Online favorites belong to Sonara's own Library and do not depend on MediaStore access.
+    val savedOnlineTracks = visibleFavoriteTracks.filterNot(Track::isLocal)
+    val hasLibraryContent = visibleTracks.isNotEmpty() || savedOnlineTracks.isNotEmpty()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 22.dp, vertical = 24.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Image(
-                painter = androidx.compose.ui.res.painterResource(R.drawable.sonara_glass_icon),
-                contentDescription = "MN Sonara",
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-            )
-            Text(
-                text = "sonara",
-                modifier = Modifier.padding(start = 11.dp),
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.1.sp
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = "sonara",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.65).sp
+                )
+                Text(
+                    "YOUR MUSIC, ALWAYS",
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.84f),
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp
+                )
+            }
             Spacer(Modifier.weight(1f))
             Text(
                 text = "ON DEVICE",
@@ -179,7 +193,13 @@ fun LibraryScreen(
                     letterSpacing = 1.5.sp
                 )
                 Text(
-                    text = "${if (state.hasAudioAccess) state.tracks.size else 0} tracks",
+                    text = when {
+                        state.hasAudioAccess && savedOnlineTracks.isNotEmpty() ->
+                            "${state.tracks.size} on device | ${savedOnlineTracks.size} saved"
+                        state.hasAudioAccess -> "${state.tracks.size} tracks"
+                        savedOnlineTracks.isNotEmpty() -> "${savedOnlineTracks.size} saved online"
+                        else -> "0 tracks"
+                    },
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                     fontSize = 13.sp
                 )
@@ -205,9 +225,7 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        val visibleTracks = if (state.hasAudioAccess) state.tracks else emptyList()
-
-        if (visibleTracks.isNotEmpty()) {
+        if (hasLibraryContent) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -215,7 +233,8 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 LibrarySection.entries.filterNot { it == LibrarySection.PLAYLISTS }.forEach { section ->
-                    FilterChip(
+                    GlassChip(
+                        label = section.label,
                         selected = selectedSection == section,
                         onClick = {
                             selectedSection = section
@@ -226,7 +245,7 @@ fun LibraryScreen(
                                 else -> LibrarySort.TITLE_AZ
                             }
                         },
-                        label = { Text(section.label) }
+                        compact = true
                     )
                 }
             }
@@ -244,7 +263,7 @@ fun LibraryScreen(
                     unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
                 ),
                 label = { Text("Search your music") },
-                placeholder = { Text("Song, artist, album, folder…") }
+                placeholder = { Text("Song, artist, album, folder...") }
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -299,7 +318,7 @@ fun LibraryScreen(
             }.sortedForLibrary(librarySort)
         }
 
-        if (visibleTracks.isEmpty()) {
+        if (!hasLibraryContent) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -370,13 +389,15 @@ fun LibraryScreen(
                 }
             }
         } else {
-            state.message?.let { message ->
-                Text(
+            if (state.hasAudioAccess || savedOnlineTracks.isEmpty()) {
+                state.message?.let { message ->
+                    Text(
                     text = message,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
                     fontSize = 12.sp,
                     modifier = Modifier.padding(bottom = 10.dp)
-                )
+                    )
+                }
             }
 
             when (selectedSection) {
@@ -458,7 +479,7 @@ fun LibraryScreen(
 
                 else -> {
                     val sectionTracks = when (selectedSection) {
-                        LibrarySection.FAVORITES -> favoriteTracks
+                        LibrarySection.FAVORITES -> visibleFavoriteTracks
                         LibrarySection.RECENT -> recentlyPlayedTracks
                         LibrarySection.MOST_PLAYED -> mostPlayedTracks
                         LibrarySection.RECENTLY_ADDED -> visibleTracks.sortedByDescending { it.dateAddedSeconds }
@@ -627,6 +648,9 @@ fun LibraryScreen(
     if (showCreatePlaylist) {
         AlertDialog(
             onDismissRequest = { showCreatePlaylist = false },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
             title = { Text("New playlist") },
             text = {
                 OutlinedTextField(
@@ -656,6 +680,9 @@ fun LibraryScreen(
     editingPlaylist?.let { playlist ->
         AlertDialog(
             onDismissRequest = { editingPlaylist = null },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
             title = { Text("Rename playlist") },
             text = {
                 OutlinedTextField(
@@ -685,7 +712,7 @@ fun LibraryScreen(
 @Composable
 internal fun TrackRow(
     track: Track,
-    playback: PlaybackSnapshot,
+    playback: TrackPlaybackState,
     playlists: List<MusicPlaylist>,
     onFavorite: () -> Unit,
     onAddToPlaylist: (String) -> Unit,
@@ -699,10 +726,11 @@ internal fun TrackRow(
     val isTrackBuffering = isCurrentTrack && playback.isBuffering
     var actionsExpanded by remember(track.id, removeFromPlaylistId) { mutableStateOf(false) }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(19.dp),
+        borderAlpha = 0.13f,
+        elevation = 5.dp
     ) {
         Row(
             modifier = Modifier
@@ -741,7 +769,7 @@ internal fun TrackRow(
                         text = listOfNotNull(
                             track.artist.takeIf(String::isNotBlank),
                             track.album?.takeIf(String::isNotBlank)
-                        ).joinToString(" · ").ifBlank { "Unknown artist" },
+                        ).joinToString(" | ").ifBlank { "Unknown artist" },
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -756,13 +784,18 @@ internal fun TrackRow(
                     modifier = Modifier.size(34.dp)
                         .semantics { contentDescription = "Actions for " + track.title }
                 ) {
-                    Text("⋮", color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp)
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = "More actions",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
                 DropdownMenu(
                     expanded = actionsExpanded,
                     onDismissRequest = { actionsExpanded = false }
                 ) {
-                    if (track.isLocal) {
+                    if (track.isLocal || track.sourceId == "youtube_music") {
                         DropdownMenuItem(
                             text = { Text(if (track.isFavorite) "Remove from favorites" else "Add to favorites") },
                             onClick = {
@@ -819,12 +852,16 @@ internal fun TrackRow(
                             strokeWidth = 2.dp
                         )
                     }
-                    Text(
-                        text = if (isTrackPlaying || isTrackBuffering) "\u275A\u275A" else "\u25B6",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    if (isTrackPlaying || isTrackBuffering) {
+                        PlayerGlyph(kind = "pause", tint = MaterialTheme.colorScheme.primary, size = 22.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = "Play",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(25.dp)
+                        )
+                    }
                 }
             }
         }
@@ -837,12 +874,11 @@ private fun LibraryCollectionRow(
     onClick: () -> Unit
 ) {
     val sample = collection.tracks.firstOrNull()
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(22.dp),
+        borderAlpha = 0.17f,
+        elevation = 6.dp
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -893,10 +929,11 @@ private fun PlaylistRow(
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember(playlist.id) { mutableStateOf(false) }
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        borderAlpha = 0.17f,
+        elevation = 6.dp
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -905,10 +942,10 @@ private fun PlaylistRow(
             Surface(
                 modifier = Modifier.size(48.dp),
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.76f)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 22.sp)
+                    Text("\u266B", color = MaterialTheme.colorScheme.primary, fontSize = 22.sp)
                 }
             }
             Column(
@@ -934,7 +971,12 @@ private fun PlaylistRow(
             TextButton(onClick = onOpen) { Text("Open") }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
-                    Text("⋮", color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp)
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = "More actions",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
                 DropdownMenu(
                     expanded = menuExpanded,
@@ -1035,7 +1077,7 @@ private fun buildLibraryCollections(
                 val first = songs.first()
                 LibraryCollection(
                     title = first.title,
-                    subtitle = songs.size.toString() + " matching files · " + first.artist,
+                    subtitle = songs.size.toString() + " matching files | " + first.artist,
                     tracks = songs.sortedByDescending { it.dateAddedSeconds }
                 )
             }
@@ -1067,19 +1109,16 @@ internal fun MiniPlayer(
     onOpen: () -> Unit,
     onTogglePlayback: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-        )
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        borderAlpha = 0.22f,
+        elevation = 8.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth()
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TrackArtwork(
@@ -1123,11 +1162,16 @@ internal fun MiniPlayer(
                     if (playback.isBuffering) {
                         CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp)
                     }
-                    Text(
-                        if (playback.isPlaying || playback.isBuffering) "\u275A\u275A" else "\u25B6",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 20.sp
-                    )
+                    if (playback.isPlaying || playback.isBuffering) {
+                        PlayerGlyph(kind = "pause", tint = MaterialTheme.colorScheme.primary, size = 22.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = "Play",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(25.dp)
+                        )
+                    }
                 }
             }
         }

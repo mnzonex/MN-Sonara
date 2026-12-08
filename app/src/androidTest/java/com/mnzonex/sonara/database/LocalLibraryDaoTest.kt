@@ -6,6 +6,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.mnzonex.sonara.core.database.LocalTrackEntity
 import com.mnzonex.sonara.core.database.PlaylistEntity
 import com.mnzonex.sonara.core.database.SonaraDatabase
+import com.mnzonex.sonara.data.repository.LocalLibraryRepositoryImpl
+import com.mnzonex.sonara.domain.model.Track
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -31,6 +33,49 @@ class LocalLibraryDaoTest {
     @After
     fun closeDatabase() {
         if (::database.isInitialized) database.close()
+    }
+
+    @Test
+    fun savesOnlineMusicToLibraryWithoutAddingItToMediaStoreRows() = runBlocking {
+        val dao = database.localTrackDao()
+        val repository = LocalLibraryRepositoryImpl(dao) { 42_000L }
+        val onlineTrack = Track(
+            id = "youtube_music:video-77",
+            title = "Saved online song",
+            artist = "Online artist",
+            album = "Online album",
+            artworkUri = "https://example.test/cover.jpg",
+            durationMs = 205_000L,
+            sourceId = "youtube_music",
+            isLocal = false,
+            playbackUri = "sonara://ytm/video-77"
+        )
+
+        repository.saveTrack(onlineTrack)
+
+        val favourites = repository.observeFavorites().first()
+        assertEquals(1, favourites.size)
+        assertEquals(onlineTrack.id, favourites.single().id)
+        assertFalse(favourites.single().isLocal)
+        assertEquals(onlineTrack.playbackUri, favourites.single().playbackUri)
+        assertTrue(dao.getAllSnapshot().isEmpty())
+
+        dao.insertPlaylist(
+            PlaylistEntity(
+                playlistId = "saved-online-playlist",
+                name = "Saved",
+                createdAtEpochMs = 10L,
+                updatedAtEpochMs = 10L
+            )
+        )
+        repository.addTrackToPlaylist("saved-online-playlist", onlineTrack)
+        val playlistTrack = dao.observePlaylistTracks("saved-online-playlist").first().single()
+        assertTrue(playlistTrack.isFavorite)
+        assertFalse(playlistTrack.isLocal)
+
+        repository.removeSavedTrack(onlineTrack.id)
+        assertTrue(repository.observeFavorites().first().isEmpty())
+        assertFalse(dao.observePlaylistTracks("saved-online-playlist").first().single().isFavorite)
     }
 
     @Test
