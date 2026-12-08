@@ -44,7 +44,6 @@ import androidx.compose.material.icons.outlined.Search
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
 import com.mnzonex.sonara.core.designsystem.theme.GlassIconButton
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
-import com.mnzonex.sonara.core.player.TrackPlaybackState
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.feature.home.HomeViewModel
 import com.mnzonex.sonara.feature.home.TrackRow
@@ -57,7 +56,6 @@ fun PlaylistsTab(
     onGoToLibrary: () -> Unit
 ) {
     val playlists by viewModel.playlists.collectAsState()
-    val playback by viewModel.trackPlaybackState.collectAsState()
     var query by remember { mutableStateOf("") }
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -207,7 +205,6 @@ fun PlaylistsTab(
                     items(selectedTracks, key = { it.id }) { track ->
                         TrackRow(
                             track = track,
-                            playback = playback,
                             playlists = playlists,
                             removeFromPlaylistId = selectedPlaylistId,
                             onFavorite = { viewModel.toggleFavorite(track) },
@@ -221,7 +218,6 @@ fun PlaylistsTab(
                                 viewModel.play(track)
                                 onOpenNowPlaying()
                             },
-                            onToggle = { viewModel.togglePlayback(track) }
                         )
                     }
                 }

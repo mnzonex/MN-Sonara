@@ -67,7 +67,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
-import com.mnzonex.sonara.core.player.TrackPlaybackState
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.feature.player.PlayerGlyph
@@ -113,7 +112,6 @@ fun LibraryScreen(
     onOpenNowPlaying: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
-    val playback by viewModel.trackPlaybackState.collectAsState()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var selectedSection by remember { mutableStateOf(LibrarySection.SONGS) }
@@ -513,7 +511,6 @@ fun LibraryScreen(
                             items(sectionTracks, key = { it.id }) { track ->
                                 TrackRow(
                                     track = track,
-                                    playback = playback,
                                     playlists = playlists,
                                     onFavorite = { viewModel.toggleFavorite(track) },
                                     onAddToPlaylist = { playlistId ->
@@ -523,7 +520,6 @@ fun LibraryScreen(
                                         viewModel.play(track)
                                         onOpenNowPlaying()
                                     },
-                                    onToggle = { viewModel.togglePlayback(track) }
                                 )
                             }
                         }
@@ -567,7 +563,6 @@ fun LibraryScreen(
                         items(collection.tracks, key = { it.id }) { track ->
                             TrackRow(
                                 track = track,
-                                playback = playback,
                                 playlists = playlists,
                                 onFavorite = { viewModel.toggleFavorite(track) },
                                 onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
@@ -576,7 +571,6 @@ fun LibraryScreen(
                                     viewModel.play(track)
                                     onOpenNowPlaying()
                                 },
-                                onToggle = { viewModel.togglePlayback(track) }
                             )
                         }
                     }
@@ -622,7 +616,6 @@ fun LibraryScreen(
                             items(selectedPlaylistTracks, key = { it.id }) { track ->
                                 TrackRow(
                                     track = track,
-                                    playback = playback,
                                     playlists = playlists,
                                     removeFromPlaylistId = playlistId,
                                     onFavorite = { viewModel.toggleFavorite(track) },
@@ -635,7 +628,6 @@ fun LibraryScreen(
                                         viewModel.play(track)
                                         onOpenNowPlaying()
                                     },
-                                    onToggle = { viewModel.togglePlayback(track) }
                                 )
                             }
                         }
@@ -712,18 +704,13 @@ fun LibraryScreen(
 @Composable
 internal fun TrackRow(
     track: Track,
-    playback: TrackPlaybackState,
     playlists: List<MusicPlaylist>,
     onFavorite: () -> Unit,
     onAddToPlaylist: (String) -> Unit,
     removeFromPlaylistId: String? = null,
     onRemoveFromPlaylist: () -> Unit = {},
     onOpen: () -> Unit,
-    onToggle: () -> Unit
 ) {
-    val isCurrentTrack = playback.currentTrackId == track.id
-    val isTrackPlaying = isCurrentTrack && playback.isPlaying
-    val isTrackBuffering = isCurrentTrack && playback.isBuffering
     var actionsExpanded by remember(track.id, removeFromPlaylistId) { mutableStateOf(false) }
 
     GlassPanel(
@@ -833,37 +820,6 @@ internal fun TrackRow(
                 }
             }
 
-            IconButton(
-                onClick = onToggle,
-                modifier = Modifier
-                    .size(42.dp)
-                    .semantics {
-                        contentDescription = if (isTrackPlaying || isTrackBuffering) {
-                            "Pause " + track.title
-                        } else {
-                            "Play " + track.title
-                        }
-                    }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (isTrackBuffering) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(34.dp),
-                            strokeWidth = 2.dp
-                        )
-                    }
-                    if (isTrackPlaying || isTrackBuffering) {
-                        PlayerGlyph(kind = "pause", tint = MaterialTheme.colorScheme.primary, size = 22.dp)
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = "Play",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(25.dp)
-                        )
-                    }
-                }
-            }
         }
     }
 }

@@ -71,7 +71,7 @@ import kotlinx.coroutines.launch
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.domain.model.MusicPlaylist
-import com.mnzonex.sonara.feature.player.PlayerGlyph
+import com.mnzonex.sonara.feature.player.TrackArtwork
 import com.mnzonex.sonara.source.youtube.YouTubeMusicCatalogProvider
 import com.mnzonex.sonara.source.youtube.model.AlbumItem
 import com.mnzonex.sonara.source.youtube.model.AlbumPage
@@ -108,10 +108,6 @@ fun YouTubeMusicExplorer(
     onToggleSaved: (Song) -> Unit,
     onAddToPlaylist: (Song, String) -> Unit,
     onCreatePlaylist: (String, Song) -> Unit,
-    currentTrackId: String?,
-    isPlaying: Boolean,
-    isBuffering: Boolean,
-    onToggleSong: (Song) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -486,10 +482,6 @@ fun YouTubeMusicExplorer(
                                             playlistNameDraft = ""
                                             createPlaylistSong = song
                                         },
-                                        currentTrackId = currentTrackId,
-                                        isPlaying = isPlaying,
-                                        isBuffering = isBuffering,
-                                        onToggleSong = onToggleSong
                                     )
                                 }
                             }
@@ -534,10 +526,6 @@ fun YouTubeMusicExplorer(
                                             playlistNameDraft = ""
                                             createPlaylistSong = song
                                         },
-                                        currentTrackId = currentTrackId,
-                                        isPlaying = isPlaying,
-                                        isBuffering = isBuffering,
-                                        onToggleSong = onToggleSong
                                     )
                                 }
                                 items(suggestions.texts.distinct(), key = { "text:$it" }) { text ->
@@ -767,15 +755,10 @@ private fun YouTubeMusicItemRow(
     onToggleSaved: (Song) -> Unit = {},
     onAddToPlaylist: (Song, String) -> Unit = { _, _ -> },
     onCreatePlaylist: (Song) -> Unit = {},
-    currentTrackId: String? = null,
-    isPlaying: Boolean = false,
-    isBuffering: Boolean = false,
-    onToggleSong: (Song) -> Unit = {}
 ) {
     val isArtist = item is ArtistItem
     val song = item as? Song
     var menuExpanded by remember(item.id) { mutableStateOf(false) }
-    val isCurrentSong = song?.let { "youtube_music:" + it.id == currentTrackId } == true
 
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
@@ -795,16 +778,13 @@ private fun YouTubeMusicItemRow(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
-            if (!item.thumbnail.isNullOrBlank()) {
-                AsyncImage(
-                    model = item.thumbnail,
-                    contentDescription = item.title + " artwork",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Text("\u266B", color = MaterialTheme.colorScheme.primary, fontSize = 25.sp)
-            }
+            TrackArtwork(
+                artworkUri = item.thumbnail,
+                sourceUri = null,
+                description = item.title + " artwork",
+                modifier = Modifier.fillMaxSize(),
+                shape = if (isArtist) CircleShape else RoundedCornerShape(11.dp)
+            )
         }
         Column(
             modifier = Modifier.weight(1f).padding(start = 13.dp, end = 8.dp),
@@ -828,20 +808,6 @@ private fun YouTubeMusicItemRow(
         }
 
         if (song != null) {
-            IconButton(
-                onClick = { onToggleSong(song) },
-                modifier = Modifier.size(42.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (isCurrentSong && isBuffering) {
-                        CircularProgressIndicator(Modifier.size(27.dp), strokeWidth = 2.dp)
-                    } else if (isCurrentSong && isPlaying) {
-                        PlayerGlyph(kind = "pause", tint = MaterialTheme.colorScheme.primary, size = 20.dp)
-                    } else {
-                        PlayerGlyph(kind = "play", tint = MaterialTheme.colorScheme.primary, size = 20.dp)
-                    }
-                }
-            }
             if (showSongMenu) {
                 Box {
                     IconButton(

@@ -1,4 +1,4 @@
-package com.mnzonex.sonara.feature.home
+﻿package com.mnzonex.sonara.feature.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -77,7 +77,7 @@ fun YouTubeMusicHomeTab(
     onBackFromCategory: () -> Unit,
     onRetry: () -> Unit
 ) {
-    val coverSize = (LocalConfiguration.current.screenWidthDp.dp * 0.43f).coerceIn(132.dp, 172.dp)
+    val coverSize = (LocalConfiguration.current.screenWidthDp.dp * 0.36f).coerceIn(118.dp, 146.dp)
     val visibleShelves = remember(shelves) {
         shelves.filter { it.items.isNotEmpty() }
             .map { shelf -> shelf to shelf.items.distinctBy { it.id } }
@@ -85,8 +85,8 @@ fun YouTubeMusicHomeTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 30.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
             Row(
@@ -119,23 +119,6 @@ fun YouTubeMusicHomeTab(
             }
         }
 
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    text = if (selectedCategory == null) "Discover" else selectedCategory.title,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 29.sp,
-                    lineHeight = 34.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.95).sp
-                )
-                Text(
-                    if (selectedCategory == null) "Find the sound that feels like you." else "Explore the collection.",
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
-                    fontSize = 13.sp
-                )
-            }
-        }
 
         if (selectedCategory != null) {
             item {
@@ -152,15 +135,29 @@ fun YouTubeMusicHomeTab(
             }
         } else if (shortcuts.isNotEmpty()) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeading("Explore")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        items(shortcuts, key = { it.browseId }) { category ->
-                            GlassChip(
-                                label = category.title,
-                                selected = false,
-                                onClick = { onOpenCategory(category) }
-                            )
+                GlassPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    borderAlpha = 0.13f,
+                    elevation = 3.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GlassSectionTitle(
+                            title = "Browse by mood",
+                            subtitle = "Find a sound for this moment"
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(shortcuts, key = { it.browseId }) { category ->
+                                GlassChip(
+                                    label = category.title,
+                                    selected = false,
+                                    onClick = { onOpenCategory(category) },
+                                    compact = true
+                                )
+                            }
                         }
                     }
                 }
@@ -261,7 +258,7 @@ fun YouTubeMusicHomeTab(
                         subtitle = shelf.subtitle
                     )
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(itemsForShelf, key = { it.id }) { item ->
                         MusicCoverTile(
                             item = item,
@@ -292,7 +289,7 @@ private fun FeaturedMusicCard(
         is PlaylistItem -> item.subtitle.orEmpty().ifBlank { "PLAYLIST" }
     }
     GlassPanel(
-        modifier = Modifier.fillMaxWidth().height(224.dp),
+        modifier = Modifier.fillMaxWidth().height(198.dp),
         shape = RoundedCornerShape(29.dp),
         borderAlpha = 0.34f,
         elevation = 15.dp

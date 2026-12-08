@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,8 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.mnzonex.sonara.core.designsystem.theme.AuroraBackdrop
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
@@ -242,11 +241,7 @@ fun NowPlayingScreen(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
             AuroraBackdrop()
             Column(
                 modifier = Modifier
@@ -345,11 +340,12 @@ fun NowPlayingScreen(
                             description = "Artwork for ${playback.title ?: "this song"}",
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 290.dp)
+                                .heightIn(max = 300.dp)
                                 .aspectRatio(1f)
                                 .padding(horizontal = 7.dp)
-                                .clip(RoundedCornerShape(32.dp)),
-                            shape = RoundedCornerShape(32.dp)
+                                .clip(RoundedCornerShape(28.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(28.dp)),
+                            shape = RoundedCornerShape(28.dp)
                         )
                         Spacer(Modifier.height(22.dp))
                         Text(
@@ -472,7 +468,6 @@ fun NowPlayingScreen(
                 }
                 Spacer(Modifier.height(5.dp))
             }
-        }
     }
 
     if (showSaveDialog) {

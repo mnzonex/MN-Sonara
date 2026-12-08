@@ -1,4 +1,4 @@
-package com.mnzonex.sonara.feature.player
+﻿package com.mnzonex.sonara.feature.player
 
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.request.CachePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.mnzonex.sonara.R
@@ -136,6 +137,10 @@ fun TrackArtwork(
         val request = remember(context, artworkUri) {
             ImageRequest.Builder(context)
                 .data(artworkUri)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .networkCachePolicy(CachePolicy.ENABLED)
+                .allowHardware(true)
                 .crossfade(false)
                 .build()
         }

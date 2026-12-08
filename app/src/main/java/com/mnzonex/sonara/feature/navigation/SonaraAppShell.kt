@@ -3,17 +3,30 @@
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
@@ -39,6 +52,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -90,7 +104,6 @@ fun SonaraAppShell(
     val tabStateHolder = rememberSaveableStateHolder()
     val playlists by viewModel.playlists.collectAsState()
     val favoriteTracks by viewModel.favoriteTracks.collectAsState()
-    val trackPlayback by viewModel.trackPlaybackState.collectAsState()
     val savedTrackIds = remember(favoriteTracks) { favoriteTracks.mapTo(mutableSetOf()) { it.id } }
 
     var homeShelves by remember { mutableStateOf<List<Shelf>>(emptyList()) }
@@ -242,6 +255,12 @@ fun SonaraAppShell(
         modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding(),
         containerColor = Color.Transparent,
         bottomBar = {
+            val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            AnimatedVisibility(
+                visible = !imeVisible,
+                enter = fadeIn(tween(140)) + slideInVertically(tween(180)) { it / 3 },
+                exit = fadeOut(tween(100)) + slideOutVertically(tween(120)) { it / 4 }
+            ) {
             Column(
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
@@ -286,6 +305,7 @@ fun SonaraAppShell(
                     }
                 }
             }
+            }
         }
     ) { padding ->
         Box(
@@ -325,58 +345,59 @@ fun SonaraAppShell(
                             viewModel.addToPlaylist(playlistId, youtubeMusicProvider.mapSong(song))
                         }
                     },
-                    currentTrackId = trackPlayback.currentTrackId,
-                    isPlaying = trackPlayback.isPlaying,
-                    isBuffering = trackPlayback.isBuffering,
-                    onToggleSong = { song ->
-                        viewModel.togglePlayback(youtubeMusicProvider.mapSong(song))
-                    }
                 )
             } else {
-                tabStateHolder.SaveableStateProvider(selectedTab.name) {
-                    key(selectedTab) {
-                        when (selectedTab) {
-                    SonaraTab.HOME -> YouTubeMusicHomeTab(
-                        shelves = if (selectedCategory == null) {
-                            (homeShelves + explorePage?.shelves.orEmpty()).distinctBy { it.title }
-                        } else categoryShelves,
-                        shortcuts = explorePage?.shortcuts.orEmpty(),
-                        isLoading = if (selectedCategory == null) homeLoading else categoryLoading,
-                        error = if (selectedCategory == null) homeError else categoryError,
-                        selectedCategory = selectedCategory,
-                        onSearch = { query ->
-                            explorerInitialItem = null
-                            explorerInitialQuery = query
-                            youtubeExplorerOpen = true
-                        },
-                        onOpenItem = { item ->
-                            explorerInitialQuery = ""
-                            explorerInitialItem = item
-                            youtubeExplorerOpen = true
-                        },
-                        onOpenCategory = { selectedCategory = it },
-                        onBackFromCategory = { selectedCategory = null },
-                        onRetry = {
-                            if (selectedCategory == null) refreshHome++ else refreshCategory++
-                        }
-                    )
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        (fadeIn(tween(150)) + slideInVertically(tween(180)) { it / 18 }) togetherWith
+                            fadeOut(tween(100))
+                    },
+                    label = "sonara-tab-transition"
+                ) { tab ->
+                    tabStateHolder.SaveableStateProvider(tab.name) {
+                        when (tab) {
+                            SonaraTab.HOME -> YouTubeMusicHomeTab(
+                                shelves = if (selectedCategory == null) {
+                                    (homeShelves + explorePage?.shelves.orEmpty()).distinctBy { it.title }
+                                } else categoryShelves,
+                                shortcuts = explorePage?.shortcuts.orEmpty(),
+                                isLoading = if (selectedCategory == null) homeLoading else categoryLoading,
+                                error = if (selectedCategory == null) homeError else categoryError,
+                                selectedCategory = selectedCategory,
+                                onSearch = { query ->
+                                    explorerInitialItem = null
+                                    explorerInitialQuery = query
+                                    youtubeExplorerOpen = true
+                                },
+                                onOpenItem = { item ->
+                                    explorerInitialQuery = ""
+                                    explorerInitialItem = item
+                                    youtubeExplorerOpen = true
+                                },
+                                onOpenCategory = { selectedCategory = it },
+                                onBackFromCategory = { selectedCategory = null },
+                                onRetry = {
+                                    if (selectedCategory == null) refreshHome++ else refreshCategory++
+                                }
+                            )
 
-                    SonaraTab.LIBRARY -> LibraryScreen(
-                        viewModel = viewModel,
-                        onOpenNowPlaying = { nowPlayingOpen = true }
-                    )
+                            SonaraTab.LIBRARY -> LibraryScreen(
+                                viewModel = viewModel,
+                                onOpenNowPlaying = { nowPlayingOpen = true }
+                            )
 
-                    SonaraTab.PLAYLISTS -> PlaylistsTab(
-                        viewModel = viewModel,
-                        onOpenNowPlaying = { nowPlayingOpen = true },
-                        onGoToLibrary = { selectedTab = SonaraTab.LIBRARY }
-                    )
+                            SonaraTab.PLAYLISTS -> PlaylistsTab(
+                                viewModel = viewModel,
+                                onOpenNowPlaying = { nowPlayingOpen = true },
+                                onGoToLibrary = { selectedTab = SonaraTab.LIBRARY }
+                            )
 
-                    SonaraTab.SETTINGS -> SettingsTab(
-                        viewModel = viewModel,
-                        darkTheme = darkTheme,
-                        onDarkThemeChange = onDarkThemeChange
-                    )
+                            SonaraTab.SETTINGS -> SettingsTab(
+                                viewModel = viewModel,
+                                darkTheme = darkTheme,
+                                onDarkThemeChange = onDarkThemeChange
+                            )
                         }
                     }
                 }
@@ -384,7 +405,23 @@ fun SonaraAppShell(
         }
     }
 
-    if (nowPlayingOpen) {
+    AnimatedVisibility(
+        visible = nowPlayingOpen,
+        enter = fadeIn(tween(220)) +
+            slideInVertically(tween(340)) { it / 7 } +
+            scaleIn(
+                initialScale = 0.94f,
+                animationSpec = tween(340),
+                transformOrigin = TransformOrigin(0.5f, 0.94f)
+            ),
+        exit = fadeOut(tween(130)) +
+            slideOutVertically(tween(190)) { it / 6 } +
+            scaleOut(
+                targetScale = 0.97f,
+                animationSpec = tween(190),
+                transformOrigin = TransformOrigin(0.5f, 0.94f)
+            )
+    ) {
         NowPlayingHost(
             viewModel = viewModel,
             youtubeMusicProvider = youtubeMusicProvider,
