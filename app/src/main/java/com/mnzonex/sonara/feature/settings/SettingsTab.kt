@@ -215,7 +215,7 @@ fun SettingsTab(
             SettingsPage.OPEN_SOURCE -> {
                 SettingsGroup(title = "THIRD-PARTY SOFTWARE") {
                     Text(
-                        "The YouTube Music catalogue integration adapts parts of Hidara. Stream extraction uses NewPipe Extractor. Both remain subject to their respective licences and notices.",
+                        "YouTube Music catalogue and stream integration adapt open-source work from Hidara and NewPipe Extractor. Synchronized lyrics parsing and provider adapters also adapt Hidara modules. All upstream licences and attributions are retained in the source repository.",
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 13.sp,
                         lineHeight = 21.sp

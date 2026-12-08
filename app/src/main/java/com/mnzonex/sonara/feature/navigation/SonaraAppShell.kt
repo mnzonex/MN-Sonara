@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,9 +16,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -35,8 +42,6 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
@@ -61,12 +67,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mnzonex.sonara.core.designsystem.theme.AuroraBackdrop
-import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.feature.home.HomeViewModel
 import com.mnzonex.sonara.feature.home.LibraryScreen
 import com.mnzonex.sonara.feature.home.MiniPlayer
 import com.mnzonex.sonara.feature.home.YouTubeMusicHomeTab
 import com.mnzonex.sonara.feature.player.NowPlayingScreen
+import com.mnzonex.sonara.feature.player.lyrics.LyricsRepository
 import com.mnzonex.sonara.feature.playlists.PlaylistsTab
 import com.mnzonex.sonara.feature.search.YouTubeMusicExplorer
 import com.mnzonex.sonara.feature.settings.SettingsTab
@@ -93,6 +99,7 @@ private enum class SonaraTab(
 fun SonaraAppShell(
     viewModel: HomeViewModel,
     youtubeMusicProvider: YouTubeMusicCatalogProvider,
+    lyricsRepository: LyricsRepository,
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit
 ) {
@@ -270,37 +277,61 @@ fun SonaraAppShell(
                     onOpen = { nowPlayingOpen = true },
                     onTogglePlayback = viewModel::toggleCurrentPlayback
                 )
-                GlassPanel(
-                    shape = RoundedCornerShape(topStart = 27.dp, topEnd = 27.dp),
-                    borderAlpha = 0.24f,
-                    elevation = 12.dp
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
+                    shape = RoundedCornerShape(26.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                    shadowElevation = 7.dp
                 ) {
-                    NavigationBar(
-                        containerColor = Color.Transparent,
-                        tonalElevation = 0.dp
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(5.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                    SonaraTab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = selectedTab == tab,
-                            onClick = {
-                                selectedTab = tab
-                                youtubeExplorerOpen = false
-                            },
-                            icon = {
+                        SonaraTab.entries.forEach { tab ->
+                            val selected = selectedTab == tab
+                            val tint = if (selected) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
+                            Row(
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary
+                                        else Color.Transparent
+                                    )
+                                    .clickable {
+                                        selectedTab = tab
+                                        youtubeExplorerOpen = false
+                                    }
+                                    .animateContentSize()
+                                    .height(48.dp)
+                                    .padding(horizontal = 15.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Icon(
                                     imageVector = tab.icon,
                                     contentDescription = tab.label,
                                     modifier = Modifier.size(21.dp),
-                                    tint = if (selectedTab == tab) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
-                                    }
+                                    tint = tint
                                 )
-                            },
-                            label = { Text(tab.label, fontSize = 10.sp) },
-                            alwaysShowLabel = true
-                        )
+                                AnimatedVisibility(
+                                    visible = selected,
+                                    enter = fadeIn(tween(130)),
+                                    exit = fadeOut(tween(90))
+                                ) {
+                                    Text(
+                                        tab.label,
+                                        modifier = Modifier.padding(start = 7.dp),
+                                        color = tint,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -425,6 +456,7 @@ fun SonaraAppShell(
         NowPlayingHost(
             viewModel = viewModel,
             youtubeMusicProvider = youtubeMusicProvider,
+            lyricsRepository = lyricsRepository,
             onDismiss = { nowPlayingOpen = false },
             onPlayYouTubeQueue = { songs, index ->
                 viewModel.playExternalQueue(youtubeMusicProvider.toTracks(songs), index)
@@ -455,14 +487,17 @@ private fun PlaybackMiniPlayerHost(
 private fun NowPlayingHost(
     viewModel: HomeViewModel,
     youtubeMusicProvider: YouTubeMusicCatalogProvider,
+    lyricsRepository: LyricsRepository,
     onDismiss: () -> Unit,
     onPlayYouTubeQueue: (songs: List<com.mnzonex.sonara.source.youtube.model.Song>, index: Int) -> Unit
 ) {
-    val playback by viewModel.playbackState.collectAsState()
+    val playback by viewModel.nowPlayingState.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     if (playback.currentTrackId != null) {
         NowPlayingScreen(
             playback = playback,
+            progressState = viewModel.playbackProgressState,
+            lyricsRepository = lyricsRepository,
             onDismiss = onDismiss,
             onTogglePlayback = viewModel::toggleCurrentPlayback,
             onPrevious = viewModel::skipToPrevious,

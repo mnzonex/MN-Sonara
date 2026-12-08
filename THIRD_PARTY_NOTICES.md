@@ -25,3 +25,16 @@ NewPipe Extractor is used as the first YouTube audio extraction route. Sonara's 
 This application is distributed under GPL-3.0-only. A copy of the license is provided in `LICENSE`. Review the applicable GPL obligations and all dependency notices before redistributing modified binaries.
 
 YouTube Music access uses undocumented web endpoints and public stream URLs. It is not an official YouTube API or an endorsement by YouTube. Service responses, stream URLs and availability may change or be restricted.
+
+
+## Hidara lyrics parser and provider adapters
+
+Source: https://github.com/FlinnZee/hidara-android
+Version reviewed: v0.13.1
+License: GNU General Public License v3.0 (GPL-3.0)
+
+MN Sonara adapts the following upstream modules into its own lyrics repository and Room cache:
+- LRC parsing, word timestamp handling, line interpolation and title normalisation from `data/lyrics/Lrc.kt`.
+- TTML parsing and provider adapters from `data/lyrics/Providers.kt` for BetterLyrics, LyricsPlus, KuGou, Unison and SimpMusic.
+
+The package names and integration have been changed for MN Sonara. Lyrics are fetched from their respective third-party services, stored in the user's local lyrics cache, and displayed with source attribution. Availability and service endpoints can change independently of Sonara.

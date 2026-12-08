@@ -1,6 +1,7 @@
 ﻿package com.mnzonex.sonara.feature.player
 
 import androidx.activity.compose.BackHandler
+import androidx.core.content.edit
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,10 +46,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,19 +66,34 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import android.os.SystemClock
 import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.designsystem.theme.AuroraBackdrop
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
+import com.mnzonex.sonara.feature.home.PlaybackProgress
+import com.mnzonex.sonara.feature.player.lyrics.Lrc
+import com.mnzonex.sonara.feature.player.lyrics.Lyrics
+import com.mnzonex.sonara.feature.player.lyrics.LyricsRepository
+import com.mnzonex.sonara.feature.player.lyrics.LyricsSource
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.source.youtube.YouTubeMusicCatalogProvider
@@ -93,6 +114,8 @@ private enum class PlayerPanel(val label: String) {
 @Composable
 fun NowPlayingScreen(
     playback: PlaybackSnapshot,
+    progressState: StateFlow<PlaybackProgress>,
+    lyricsRepository: LyricsRepository,
     onDismiss: () -> Unit,
     onTogglePlayback: () -> Unit,
     onPrevious: () -> Unit,
@@ -142,22 +165,67 @@ fun NowPlayingScreen(
     BackHandler(onBack = { if (panelExpanded) panelExpanded = false else onDismiss() })
     var nextSongs by remember(videoId) { mutableStateOf<List<Song>>(emptyList()) }
     var nextPageLoaded by remember(videoId) { mutableStateOf(false) }
-    var lyricsLoaded by remember(videoId) { mutableStateOf(false) }
     var relatedLoaded by remember(videoId) { mutableStateOf(false) }
-    var lyricsBrowseId by remember(videoId) { mutableStateOf<String?>(null) }
     var relatedBrowseId by remember(videoId) { mutableStateOf<String?>(null) }
     var relatedSongs by remember(videoId) { mutableStateOf<List<Song>>(emptyList()) }
-    var lyricsText by remember(videoId) { mutableStateOf<String?>(null) }
-    var lyricsSource by remember(videoId) { mutableStateOf<String?>(null) }
     var queueLoading by remember(videoId) { mutableStateOf(false) }
-    var lyricsLoading by remember(videoId) { mutableStateOf(false) }
     var relatedLoading by remember(videoId) { mutableStateOf(false) }
     var queueError by remember(videoId) { mutableStateOf<String?>(null) }
-    var lyricsError by remember(videoId) { mutableStateOf<String?>(null) }
     var relatedError by remember(videoId) { mutableStateOf<String?>(null) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var playlistNameDraft by remember { mutableStateOf("") }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lyricsScope = rememberCoroutineScope()
+    val lyricPreferences = remember(context) {
+        context.getSharedPreferences("sonara_lyrics", android.content.Context.MODE_PRIVATE)
+    }
+    var lyricsSourceSelection by remember(lyricPreferences) {
+        mutableStateOf(LyricsSource.fromKey(lyricPreferences.getString("source", "auto")))
+    }
+    var lyrics by remember(playback.currentTrackId) { mutableStateOf<Lyrics>(Lyrics.None()) }
+    var lyricsLoading by remember(playback.currentTrackId) { mutableStateOf(false) }
+    var lyricsError by remember(playback.currentTrackId) { mutableStateOf<String?>(null) }
+    var lyricsOffsetMs by remember(playback.currentTrackId) { mutableLongStateOf(0L) }
+    var lyricsRefreshToken by remember(playback.currentTrackId) { androidx.compose.runtime.mutableIntStateOf(0) }
+
+    LaunchedEffect(lyricsSourceSelection) {
+        lyricPreferences.edit { putString("source", lyricsSourceSelection.key) }
+    }
+
+    // Load lyrics as the selected song starts. The Room cache makes reopening the player instant;
+    // the network lookup never blocks artwork, metadata, or audio preparation.
+    LaunchedEffect(
+        currentTrack.id,
+        currentTrack.title,
+        currentTrack.artist,
+        currentTrack.album,
+        currentTrack.playbackUri,
+        lyricsSourceSelection,
+        lyricsRefreshToken
+    ) {
+        lyricsLoading = true
+        lyricsError = null
+        try {
+            val result = lyricsRepository.get(
+                currentTrack,
+                preference = lyricsSourceSelection,
+                refresh = lyricsRefreshToken > 0
+            )
+            lyrics = result.lyrics
+            lyricsOffsetMs = result.offsetMs
+            if (result.lyrics is Lyrics.None) {
+                lyricsError = "No lyrics were found for this track. Try another source."
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            lyricsError = "Lyrics are temporarily unavailable. Try another source."
+        } finally {
+            lyricsLoading = false
+        }
+    }
 
     LaunchedEffect(videoId, youtubeMusicProvider, panelExpanded) {
         if (videoId == null || !panelExpanded || nextPageLoaded) {
@@ -166,12 +234,8 @@ fun NowPlayingScreen(
         }
         nextSongs = emptyList()
         relatedSongs = emptyList()
-        lyricsText = null
-        lyricsSource = null
-        lyricsBrowseId = null
         relatedBrowseId = null
         queueError = null
-        lyricsError = null
         relatedError = null
 
         queueLoading = true
@@ -181,7 +245,6 @@ fun NowPlayingScreen(
             nextSongs = nextPage.songs
                 .filterNot { it.id == videoId }
                 .distinctBy { it.id }
-            lyricsBrowseId = nextPage.lyricsBrowseId
             relatedBrowseId = nextPage.relatedBrowseId
             if (nextSongs.isEmpty()) {
                 queueError = "No next tracks are available for this song."
@@ -190,37 +253,9 @@ fun NowPlayingScreen(
             throw cancelled
         } catch (error: Exception) {
             queueError = playerPanelError(error, "Up Next")
-            lyricsError = playerPanelError(error, "Lyrics")
             relatedError = playerPanelError(error, "Related")
         } finally {
             queueLoading = false
-        }
-    }
-
-    LaunchedEffect(videoId, lyricsBrowseId, youtubeMusicProvider, selectedPanel, panelExpanded) {
-        val browseId = lyricsBrowseId
-        if (videoId == null || browseId == null || lyricsLoaded ||
-            selectedPanel != PlayerPanel.LYRICS || !panelExpanded
-        ) {
-            lyricsLoading = false
-            return@LaunchedEffect
-        }
-        lyricsLoading = true
-        lyricsError = null
-        try {
-            val lyrics = youtubeMusicProvider.lyrics(browseId)
-            lyricsLoaded = true
-            lyricsText = lyrics?.first
-            lyricsSource = lyrics?.second
-            if (lyricsText.isNullOrBlank()) {
-                lyricsError = "Lyrics aren't available for this song."
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            lyricsError = playerPanelError(error, "Lyrics")
-        } finally {
-            lyricsLoading = false
         }
     }
 
@@ -353,20 +388,31 @@ fun NowPlayingScreen(
                             },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        TrackArtwork(
-                            artworkUri = playback.artworkUri,
-                            sourceUri = playback.sourceUri,
-                            description = "Artwork for ${playback.title ?: "this song"}",
+                        val artworkShape = RoundedCornerShape(28.dp)
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 300.dp)
                                 .aspectRatio(1f)
                                 .padding(horizontal = 7.dp)
-                                .clip(RoundedCornerShape(28.dp))
-                                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(28.dp)),
-                            shape = RoundedCornerShape(28.dp),
-                            contentScale = ContentScale.Fit
-                        )
+                                .clip(artworkShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TrackArtwork(
+                                artworkUri = playback.artworkUri,
+                                sourceUri = playback.sourceUri,
+                                description = "Artwork for ${playback.title ?: "this song"}",
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(0.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            // One frame, drawn above the artwork. The full image stays centered underneath it.
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .border(1.dp, Color.White.copy(alpha = 0.24f), artworkShape)
+                            )
+                        }
                         Spacer(Modifier.height(22.dp))
                         Text(
                             playback.title ?: "Unknown title",
@@ -387,6 +433,17 @@ fun NowPlayingScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        SyncedLyricStrip(
+                            trackId = playback.currentTrackId.orEmpty(),
+                            lyrics = lyrics,
+                            progressState = progressState,
+                            offsetMs = lyricsOffsetMs,
+                            isPlaying = playback.isPlaying,
+                            onOpen = {
+                                selectedPanel = PlayerPanel.LYRICS
+                                panelExpanded = true
+                            }
+                        )
                     }
 
                     Spacer(Modifier.height(8.dp))
@@ -394,6 +451,7 @@ fun NowPlayingScreen(
 
                 PlayerTransportControls(
                     playback = playback,
+                    progressState = progressState,
                     onTogglePlayback = onTogglePlayback,
                     onPrevious = onPrevious,
                     onNext = onNext,
@@ -414,7 +472,9 @@ fun NowPlayingScreen(
                     ) + fadeOut(animationSpec = tween(120))
                 ) {
                     GlassPanel(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 230.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(
+                            max = if (selectedPanel == PlayerPanel.LYRICS) 360.dp else 230.dp
+                        ),
                         shape = RoundedCornerShape(28.dp),
                         borderAlpha = 0.28f,
                         elevation = 11.dp
@@ -434,12 +494,24 @@ fun NowPlayingScreen(
                             )
                             Spacer(Modifier.height(8.dp))
                             when (selectedPanel) {
-                                PlayerPanel.LYRICS -> LyricsPanel(
-                                    isYouTubeMusic = videoId != null,
+                                PlayerPanel.LYRICS -> SynchronizedLyricsPanel(
+                                    trackId = playback.currentTrackId.orEmpty(),
+                                    lyrics = lyrics,
                                     loading = lyricsLoading,
                                     error = lyricsError,
-                                    lyrics = lyricsText,
-                                    source = lyricsSource
+                                    selectedSource = lyricsSourceSelection,
+                                    progressState = progressState,
+                                    offsetMs = lyricsOffsetMs,
+                                    isPlaying = playback.isPlaying,
+                                    onSourceSelected = { lyricsSourceSelection = it },
+                                    onOffsetChanged = { newOffset ->
+                                        lyricsOffsetMs = newOffset
+                                        lyricsScope.launch {
+                                            lyricsRepository.setOffset(currentTrack.id, newOffset)
+                                        }
+                                    },
+                                    onRefresh = { lyricsRefreshToken++ },
+                                    onSeekTo = onSeekTo
                                 )
                                 PlayerPanel.UP_NEXT -> UpNextPanel(
                                     isYouTubeMusic = videoId != null,
@@ -918,6 +990,7 @@ internal fun PlayerGlyph(
 @Composable
 private fun PlayerTransportControls(
     playback: PlaybackSnapshot,
+    progressState: StateFlow<PlaybackProgress>,
     onTogglePlayback: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -926,13 +999,14 @@ private fun PlayerTransportControls(
     onCycleRepeatMode: () -> Unit
 ) {
     val duration = playback.durationMs.coerceAtLeast(0L)
+    val progress by progressState.collectAsState()
     var sliderPosition by remember(playback.currentTrackId) {
-        mutableFloatStateOf(playback.positionMs.toFloat())
+        mutableFloatStateOf(progress.positionMs.toFloat())
     }
     var isSeeking by remember { mutableStateOf(false) }
 
-    LaunchedEffect(playback.positionMs, isSeeking, playback.currentTrackId) {
-        if (!isSeeking) sliderPosition = playback.positionMs.toFloat()
+    LaunchedEffect(progress.positionMs, isSeeking, playback.currentTrackId) {
+        if (!isSeeking) sliderPosition = progress.positionMs.toFloat()
     }
 
     GlassPanel(
@@ -963,7 +1037,7 @@ private fun PlayerTransportControls(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                formatTime(if (isSeeking) sliderPosition.toLong() else playback.positionMs),
+                formatTime(if (isSeeking) sliderPosition.toLong() else progress.positionMs),
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
                 fontSize = 12.sp
             )
@@ -1004,7 +1078,7 @@ private fun PlayerTransportControls(
                     .size(68.dp)
                     .clip(CircleShape)
                     .semantics {
-                        contentDescription = if (playback.isPlaying || playback.isBuffering) "Pause" else "Play"
+                        contentDescription = if (playback.isPlaying || playback.isBuffering) "Pause song" else "Play song"
                     },
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary
@@ -1022,7 +1096,7 @@ private fun PlayerTransportControls(
                     } else {
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = "Play",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(37.dp)
                         )
@@ -1108,4 +1182,308 @@ private fun formatTime(durationMs: Long): String {
         totalSeconds / 60L,
         totalSeconds % 60L
     )
+}
+
+/**
+ * An interpolated playback clock for lyrics only. The Media3 state flow is sampled at 500 ms
+ * for transport reliability; this short local clock gives word highlighting smooth motion
+ * without making the artwork, background, or whole player subscribe to every tick.
+ */
+@Composable
+private fun rememberLiveLyricPosition(
+    trackId: String,
+    progressState: StateFlow<PlaybackProgress>,
+    offsetMs: Long,
+    isPlaying: Boolean
+): Long {
+    val progress by progressState.collectAsState()
+    var positionMs by remember(trackId) {
+        mutableLongStateOf(progress.positionMs + offsetMs)
+    }
+
+    LaunchedEffect(trackId, progress.positionMs, isPlaying, offsetMs) {
+        val anchorPosition = (progress.positionMs + offsetMs).coerceAtLeast(0L)
+        positionMs = anchorPosition
+        if (!isPlaying) return@LaunchedEffect
+
+        val anchorTime = SystemClock.elapsedRealtime()
+        while (isActive) {
+            delay(60L)
+            positionMs = (anchorPosition + SystemClock.elapsedRealtime() - anchorTime)
+                .coerceAtLeast(0L)
+        }
+    }
+    return positionMs
+}
+
+@Composable
+private fun SyncedLyricStrip(
+    trackId: String,
+    lyrics: Lyrics,
+    progressState: StateFlow<PlaybackProgress>,
+    offsetMs: Long,
+    isPlaying: Boolean,
+    onOpen: () -> Unit
+) {
+    val synced = lyrics as? Lyrics.Synced ?: return
+    val position = rememberLiveLyricPosition(trackId, progressState, offsetMs, isPlaying)
+    val activeIndex = remember(synced.lines, position) {
+        Lrc.activeLine(synced.lines, position)
+    }
+    val line = synced.lines.getOrNull(activeIndex) ?: return
+    val colors = MaterialTheme.colorScheme
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .heightIn(min = 42.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 2.dp, vertical = 5.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            text = lyricLineText(
+                line = line,
+                positionMs = position,
+                activeLine = true,
+                activeColor = colors.primary,
+                inactiveColor = colors.onBackground.copy(alpha = 0.62f)
+            ),
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/** One line becomes a word-timed karaoke line when the source supplies timestamps. */
+private fun lyricLineText(
+    line: com.mnzonex.sonara.feature.player.lyrics.LyricLine,
+    positionMs: Long,
+    activeLine: Boolean,
+    activeColor: Color,
+    inactiveColor: Color
+) = buildAnnotatedString {
+    line.words.forEachIndexed { index, word ->
+        val wordIsActive = activeLine && positionMs >= word.start && positionMs < word.end
+        withStyle(
+            SpanStyle(
+                color = if (wordIsActive) activeColor else inactiveColor,
+                fontWeight = if (wordIsActive) FontWeight.Bold else FontWeight.Medium
+            )
+        ) {
+            append(word.text)
+            if (index < line.words.lastIndex) append(" ")
+        }
+    }
+}
+
+@Composable
+private fun SynchronizedLyricsPanel(
+    trackId: String,
+    lyrics: Lyrics,
+    loading: Boolean,
+    error: String?,
+    selectedSource: LyricsSource,
+    progressState: StateFlow<PlaybackProgress>,
+    offsetMs: Long,
+    isPlaying: Boolean,
+    onSourceSelected: (LyricsSource) -> Unit,
+    onOffsetChanged: (Long) -> Unit,
+    onRefresh: () -> Unit,
+    onSeekTo: (Long) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            LyricsSource.entries.forEach { source ->
+                GlassChip(
+                    label = source.label,
+                    selected = selectedSource == source,
+                    onClick = { onSourceSelected(source) },
+                    compact = true
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = when (lyrics) {
+                        is Lyrics.Synced -> if (lyrics.wordLevel) "WORD-SYNCED LYRICS" else "LINE-SYNCED LYRICS"
+                        is Lyrics.Plain -> "PLAIN LYRICS"
+                        is Lyrics.None -> "SING ALONG"
+                    },
+                    color = colors.primary.copy(alpha = 0.92f),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Text(
+                    text = lyrics.source.takeIf { it.isNotBlank() && it != "none" }
+                        ?.replaceFirstChar { it.uppercase() }
+                        ?: "Automatic source selection",
+                    color = colors.onSurfaceVariant.copy(alpha = 0.70f),
+                    fontSize = 10.sp
+                )
+            }
+            TextButton(onClick = onRefresh, enabled = !loading) {
+                Text(if (loading) "Loading…" else "Refresh")
+            }
+        }
+
+        when (lyrics) {
+            is Lyrics.Synced -> SyncedLyricsList(
+                trackId = trackId,
+                lyrics = lyrics,
+                progressState = progressState,
+                offsetMs = offsetMs,
+                isPlaying = isPlaying,
+                onSeekTo = onSeekTo
+            )
+            is Lyrics.Plain -> {
+                val lines = remember(lyrics.text) { lyrics.text.replace("\r", "").lines() }
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.fillMaxWidth().height(250.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
+                ) {
+                    items(lines) { line ->
+                        if (line.isNotBlank()) {
+                            Text(
+                                line,
+                                color = colors.onSurface,
+                                fontSize = 17.sp,
+                                lineHeight = 25.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "These lyrics are not time-synced.",
+                    color = colors.onSurfaceVariant.copy(alpha = 0.62f),
+                    fontSize = 10.sp,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
+            }
+
+            is Lyrics.None -> {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 135.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (loading) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.height(9.dp))
+                        Text("Searching lyrics sources…", color = colors.onSurfaceVariant, fontSize = 12.sp)
+                    } else {
+                        Text(
+                            error ?: "No lyrics found for this track.",
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            fontSize = 13.sp
+                        )
+                        TextButton(onClick = onRefresh) { Text("Try again") }
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End
+        ) {
+            Text("SYNC", color = colors.onSurfaceVariant.copy(alpha = 0.65f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.size(8.dp))
+            TextButton(
+                onClick = { onOffsetChanged(offsetMs - 250L) },
+                enabled = offsetMs > -15_000L
+            ) { Text("−0.25s") }
+            Text(
+                String.format(Locale.ROOT, "%+.2fs", offsetMs / 1000.0),
+                color = colors.primary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            TextButton(
+                onClick = { onOffsetChanged(offsetMs + 250L) },
+                enabled = offsetMs < 15_000L
+            ) { Text("+0.25s") }
+        }
+    }
+}
+
+/** Isolates the high-frequency lyrics clock from source chips, controls and the rest of the player panel. */
+@Composable
+private fun SyncedLyricsList(
+    trackId: String,
+    lyrics: Lyrics.Synced,
+    progressState: StateFlow<PlaybackProgress>,
+    offsetMs: Long,
+    isPlaying: Boolean,
+    onSeekTo: (Long) -> Unit
+) {
+    val position = rememberLiveLyricPosition(trackId, progressState, offsetMs, isPlaying)
+    val activeIndex = remember(lyrics.lines, position) {
+        Lrc.activeLine(lyrics.lines, position)
+    }
+    val colors = MaterialTheme.colorScheme
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    LaunchedEffect(trackId, activeIndex) {
+        if (activeIndex >= 0) {
+            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+        }
+    }
+
+    androidx.compose.foundation.lazy.LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxWidth().height(250.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 20.dp)
+    ) {
+        itemsIndexed(
+            items = lyrics.lines,
+            key = { index, line -> index.toString() + "-" + line.start + "-" + line.text.hashCode() }
+        ) { index, line ->
+            val active = index == activeIndex
+            Text(
+                text = lyricLineText(
+                    line = line,
+                    positionMs = position,
+                    activeLine = active,
+                    activeColor = colors.primary,
+                    inactiveColor = colors.onSurface.copy(alpha = 0.50f)
+                ),
+                fontSize = if (active) 22.sp else 17.sp,
+                lineHeight = if (active) 29.sp else 24.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSeekTo((line.start - offsetMs).coerceAtLeast(0L)) }
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
+            )
+        }
+    }
 }

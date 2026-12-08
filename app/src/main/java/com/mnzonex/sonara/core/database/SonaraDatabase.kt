@@ -13,13 +13,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
         PlayHistoryEntity::class,
-        SavedTrackEntity::class
+        SavedTrackEntity::class,
+        LyricsCacheEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class SonaraDatabase : RoomDatabase() {
     abstract fun localTrackDao(): LocalTrackDao
+    abstract fun lyricsCacheDao(): LyricsCacheDao
 
     companion object {
         internal val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -116,6 +118,26 @@ abstract class SonaraDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS lyrics_cache (
+                        trackId TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        text TEXT,
+                        isSynced INTEGER NOT NULL,
+                        fetchedAtEpochMs INTEGER NOT NULL,
+                        offsetMs INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(trackId)
+                    )
+                """.trimIndent())
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_lyrics_cache_fetchedAtEpochMs " +
+                        "ON lyrics_cache(fetchedAtEpochMs)"
+                )
+            }
+        }
+
         @Volatile private var instance: SonaraDatabase? = null
 
         fun getInstance(context: Context): SonaraDatabase {
@@ -125,7 +147,7 @@ abstract class SonaraDatabase : RoomDatabase() {
                     SonaraDatabase::class.java,
                     "sonara.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

@@ -2,7 +2,6 @@ package com.mnzonex.sonara.ui
 
 import android.Manifest
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -15,8 +14,8 @@ import androidx.test.rule.GrantPermissionRule
 import com.mnzonex.sonara.MainActivity
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.RuleChain
+import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -28,16 +27,12 @@ class HomeScreenSmokeTest {
         .outerRule(GrantPermissionRule.grant(Manifest.permission.READ_MEDIA_AUDIO))
         .around(activityRule)
 
-    private val trackPlaybackAction = SemanticsMatcher("a local track play or pause button") { node ->
-        val descriptions = runCatching {
-            node.config[SemanticsProperties.ContentDescription]
-        }.getOrDefault(emptyList())
-        descriptions.any { it.startsWith("Play ") || it.startsWith("Pause ") }
-    }
-
-    private fun firstTrackActionDescription(): String? =
-        activityRule.onAllNodes(trackPlaybackAction, useUnmergedTree = true)
-            .fetchSemanticsNodes()
+    private fun firstTrackOpenDescription(): String? =
+        activityRule.onAllNodesWithContentDescription(
+            "Open track ",
+            substring = true,
+            useUnmergedTree = true
+        ).fetchSemanticsNodes()
             .firstOrNull()
             ?.let { node ->
                 runCatching {
@@ -47,7 +42,7 @@ class HomeScreenSmokeTest {
 
     private fun waitForTrackOrEmptyLibrary() {
         activityRule.waitUntil(20_000L) {
-            firstTrackActionDescription() != null ||
+            firstTrackOpenDescription() != null ||
                 activityRule.onAllNodesWithText("Your library is ready")
                     .fetchSemanticsNodes().isNotEmpty() ||
                 activityRule.onAllNodesWithText("Your music is almost home")
@@ -56,15 +51,23 @@ class HomeScreenSmokeTest {
                     .fetchSemanticsNodes().isNotEmpty() ||
                 activityRule.onAllNodesWithText("Finding your music")
                     .fetchSemanticsNodes().isNotEmpty() ||
-                activityRule.onAllNodesWithText("No music found yet", substring = true)
+                activityRule.onAllNodesWithText("No songs found.")
                     .fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun openFirstLocalTrackOrSkip() {
+        waitForTrackOrEmptyLibrary()
+        val description = firstTrackOpenDescription()
+        assumeTrue("The connected phone has no indexed local song to play.", description != null)
+        activityRule.onNodeWithContentDescription(description!!, useUnmergedTree = true).performClick()
+        activityRule.onNodeWithText("NOW PLAYING").assertIsDisplayed()
     }
 
     @Test
     fun appLaunchesAndShowsTheFourMainTabs() {
         activityRule.onNodeWithText("sonara").assertIsDisplayed()
-        activityRule.onNodeWithText("Discover").assertIsDisplayed()
+        activityRule.onNodeWithText("YOUR WORLD. YOUR SOUND.").assertIsDisplayed()
         activityRule.onNodeWithText("Home").assertIsDisplayed()
         activityRule.onNodeWithText("Library").performClick()
         activityRule.onNodeWithText("YOUR LIBRARY").assertIsDisplayed()
@@ -89,84 +92,46 @@ class HomeScreenSmokeTest {
         activityRule.activity.onBackPressedDispatcher.onBackPressed()
 
         activityRule.waitUntil(5_000L) {
-            activityRule.onAllNodesWithText("Discover")
+            activityRule.onAllNodesWithText("YOUR WORLD. YOUR SOUND.")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        activityRule.onNodeWithText("Discover").assertIsDisplayed()
+        activityRule.onNodeWithText("YOUR WORLD. YOUR SOUND.").assertIsDisplayed()
     }
 
     @Test
     fun inAppPlaybackButtonChangesBetweenPlayAndPause() {
         activityRule.onNodeWithText("Library").performClick()
-        waitForTrackOrEmptyLibrary()
-        val initialAction = firstTrackActionDescription()
-        assumeTrue("The connected phone has no indexed local song to play.", initialAction != null)
-
-        val trackTitle = initialAction!!.removePrefix("Play ").removePrefix("Pause ")
-        val playDescription = "Play $trackTitle"
-        val pauseDescription = "Pause $trackTitle"
-
-        if (initialAction.startsWith("Pause ")) {
-            activityRule.onNodeWithContentDescription(
-                pauseDescription,
-                useUnmergedTree = true
-            ).assertIsDisplayed().performClick()
-            activityRule.waitUntil(10_000L) {
-                activityRule.onAllNodesWithContentDescription(
-                    playDescription,
-                    useUnmergedTree = true
-                ).fetchSemanticsNodes().isNotEmpty()
-            }
-        }
-
-        activityRule.onNodeWithContentDescription(
-            playDescription,
-            useUnmergedTree = true
-        ).assertIsDisplayed().performClick()
-
-        activityRule.waitUntil(15_000L) {
-            activityRule.onAllNodesWithContentDescription(
-                pauseDescription,
-                useUnmergedTree = true
-            ).fetchSemanticsNodes().isNotEmpty()
-        }
-        activityRule.onNodeWithContentDescription(
-            pauseDescription,
-            useUnmergedTree = true
-        ).assertIsDisplayed().performClick()
+        openFirstLocalTrackOrSkip()
 
         activityRule.waitUntil(10_000L) {
-            activityRule.onAllNodesWithContentDescription(
-                playDescription,
-                useUnmergedTree = true
-            ).fetchSemanticsNodes().isNotEmpty()
+            activityRule.onAllNodesWithContentDescription("Pause song")
+                .fetchSemanticsNodes().isNotEmpty()
         }
-        activityRule.onNodeWithContentDescription(
-            playDescription,
-            useUnmergedTree = true
-        ).assertIsDisplayed()
+        activityRule.onNodeWithContentDescription("Pause song").assertIsDisplayed().performClick()
+
+        activityRule.waitUntil(10_000L) {
+            activityRule.onAllNodesWithContentDescription("Play song")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        activityRule.onNodeWithContentDescription("Play song").assertIsDisplayed().performClick()
+
+        activityRule.waitUntil(15_000L) {
+            activityRule.onAllNodesWithContentDescription("Pause song")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        activityRule.onNodeWithContentDescription("Pause song").assertIsDisplayed()
     }
 
     @Test
     fun nowPlayingShowsMetadataTimelineAndQueueControls() {
         activityRule.onNodeWithText("Library").performClick()
-        waitForTrackOrEmptyLibrary()
-        val action = firstTrackActionDescription()
-        assumeTrue("The connected phone has no indexed local song to open.", action != null)
-        val trackTitle = action!!.removePrefix("Play ").removePrefix("Pause ")
+        openFirstLocalTrackOrSkip()
 
-        activityRule.onNodeWithText(trackTitle).performClick()
-
-        activityRule.onNodeWithText("NOW PLAYING").assertIsDisplayed()
         activityRule.onNodeWithContentDescription("Seek position").assertIsDisplayed()
         activityRule.onNodeWithContentDescription("Previous track").assertIsDisplayed()
         activityRule.onNodeWithContentDescription("Next track").assertIsDisplayed()
+        activityRule.onNodeWithContentDescription("Pause song").assertIsDisplayed()
 
-        activityRule.waitUntil(10_000L) {
-            activityRule.onAllNodesWithContentDescription("Pause")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        activityRule.onNodeWithContentDescription("Pause").assertIsDisplayed()
         activityRule.activity.runOnUiThread {
             activityRule.activity.onBackPressedDispatcher.onBackPressed()
         }

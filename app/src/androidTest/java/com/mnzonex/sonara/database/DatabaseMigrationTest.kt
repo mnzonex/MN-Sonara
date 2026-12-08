@@ -172,9 +172,71 @@ class DatabaseMigrationTest {
         migrated.close()
     }
 
+    @Test
+    fun migration4To5CreatesLyricsCacheWithoutDroppingUserLibraryData() {
+        val oldDatabase = helper.createDatabase(TEST_DATABASE_V4, 4)
+        oldDatabase.execSQL(
+            """
+            INSERT INTO playlists (playlistId, name, createdAtEpochMs, updatedAtEpochMs)
+            VALUES ('playlist-v4', 'Keep this playlist', 100, 200)
+            """.trimIndent()
+        )
+        oldDatabase.execSQL(
+            """
+            INSERT INTO saved_tracks (
+                trackId, title, artist, sourceId, isLocal, savedAtEpochMs
+            ) VALUES (
+                'youtube_music:keep', 'Saved song', 'Artist', 'youtube_music', 0, 300
+            )
+            """.trimIndent()
+        )
+        oldDatabase.close()
+
+        val migrated = helper.runMigrationsAndValidate(
+            TEST_DATABASE_V4,
+            5,
+            true,
+            SonaraDatabase.MIGRATION_4_5
+        )
+
+        migrated.query(
+            "SELECT name FROM playlists WHERE playlistId = 'playlist-v4'"
+        ).use { cursor ->
+            assertTrue("Existing playlist should survive the lyrics migration", cursor.moveToFirst())
+            assertEquals("Keep this playlist", cursor.getString(0))
+        }
+        migrated.query(
+            "SELECT title FROM saved_tracks WHERE trackId = 'youtube_music:keep'"
+        ).use { cursor ->
+            assertTrue("Existing saved track should survive the lyrics migration", cursor.moveToFirst())
+            assertEquals("Saved song", cursor.getString(0))
+        }
+
+        migrated.execSQL(
+            """
+            INSERT INTO lyrics_cache (
+                trackId, source, text, isSynced, fetchedAtEpochMs
+            ) VALUES (
+                'youtube_music:keep', 'lrclib', '[00:01.00]Hello', 1, 400
+            )
+            """.trimIndent()
+        )
+        migrated.query(
+            "SELECT source, text, isSynced, offsetMs FROM lyrics_cache WHERE trackId = 'youtube_music:keep'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("lrclib", cursor.getString(0))
+            assertEquals("[00:01.00]Hello", cursor.getString(1))
+            assertEquals(1L, cursor.getLong(2))
+            assertEquals(0L, cursor.getLong(3))
+        }
+        migrated.close()
+    }
+
     private companion object {
         const val TEST_DATABASE = "sonara-migration-test"
         const val TEST_DATABASE_V2 = "sonara-migration-v2-test"
         const val TEST_DATABASE_V3 = "sonara-migration-v3-test"
+        const val TEST_DATABASE_V4 = "sonara-migration-v4-test"
     }
 }

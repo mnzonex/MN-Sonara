@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
                 SonaraAppShell(
                     viewModel = homeViewModel,
                     youtubeMusicProvider = appContainer.youtubeMusicCatalogProvider,
+                    lyricsRepository = appContainer.lyricsRepository,
                     darkTheme = darkTheme,
                     onDarkThemeChange = { enabled ->
                         darkTheme = enabled

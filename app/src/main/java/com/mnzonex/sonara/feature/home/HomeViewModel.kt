@@ -38,6 +38,11 @@ data class HomeUiState(
     val message: String? = null
 )
 
+data class PlaybackProgress(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
 class HomeViewModel(
     private val localMusicRepository: LocalMusicRepository,
     private val playbackController: PlaybackController,
@@ -47,6 +52,26 @@ class HomeViewModel(
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
     val playbackState: StateFlow<PlaybackSnapshot> = playbackController.playbackState
+
+    // Keep the expensive player layout stable while the 500 ms playback clock advances.
+    // Only the seek bar and synchronized-lyrics leaf collect playbackProgressState.
+    val nowPlayingState: StateFlow<PlaybackSnapshot> = playbackState
+        .map { it.copy(positionMs = 0L) }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            playbackState.value.copy(positionMs = 0L)
+        )
+
+    val playbackProgressState: StateFlow<PlaybackProgress> = playbackState
+        .map { PlaybackProgress(it.positionMs, it.durationMs) }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            PlaybackProgress(playbackState.value.positionMs, playbackState.value.durationMs)
+        )
 
     // Library rows only need transport state. Exclude position/duration updates (2x per second)
     // so a playing song never forces the full library list to recompose while scrolling.

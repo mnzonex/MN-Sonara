@@ -9,6 +9,7 @@ import com.mnzonex.sonara.data.scanner.MediaStoreLocalAudioScanner
 import com.mnzonex.sonara.domain.repository.LocalMusicRepository
 import com.mnzonex.sonara.domain.repository.LocalLibraryRepository
 import com.mnzonex.sonara.source.youtube.YouTubeMusicModule
+import com.mnzonex.sonara.feature.player.lyrics.LyricsRepository
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -30,6 +31,12 @@ class AppContainer(context: Context) {
 
     /** Adapter for Sonara's shared catalogue-provider registry. */
     val youtubeMusicCatalogProvider = youtubeMusicModule.catalogProvider
+
+    val lyricsRepository = LyricsRepository(
+        http = youtubeMusicModule.httpClient,
+        catalog = youtubeMusicCatalogProvider,
+        cache = database.lyricsCacheDao()
+    )
 
     fun createPlaybackController(): LocalPlaybackController =
         LocalPlaybackController(appContext)

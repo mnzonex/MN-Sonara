@@ -725,11 +725,12 @@ internal fun TrackRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Keep the song-opening action separate from the transport button.
+            // The row opens the full player; transport controls live in the player itself.
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(onClick = onOpen),
+                    .clickable(onClick = onOpen)
+                    .semantics { contentDescription = "Open track ${track.title}" },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TrackArtwork(

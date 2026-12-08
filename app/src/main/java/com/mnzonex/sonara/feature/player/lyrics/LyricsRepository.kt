@@ -1,0 +1,250 @@
+﻿package com.mnzonex.sonara.feature.player.lyrics
+
+import com.mnzonex.sonara.core.database.LyricsCacheDao
+import com.mnzonex.sonara.core.database.LyricsCacheEntity
+import com.mnzonex.sonara.domain.model.Track
+import com.mnzonex.sonara.source.youtube.YouTubeMusicCatalogProvider
+import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Offline-first multi-source lyrics. Providers are adapted from Hidara Android (GPL-3.0);
+ * Sonara-specific cache and playback integration are maintained separately.
+ */
+class LyricsRepository(
+    http: OkHttpClient,
+    private val catalog: YouTubeMusicCatalogProvider,
+    private val cache: LyricsCacheDao
+) {
+    data class Result(val lyrics: Lyrics, val offsetMs: Long)
+
+    private val net = LyricsHttp(
+        http,
+        "MN-Sonara/${com.mnzonex.sonara.BuildConfig.VERSION_NAME} (Android; GPL-3.0)"
+    )
+    private val betterLyrics = BetterLyrics(net)
+    private val lyricsPlus = LyricsPlus(net)
+    private val kuGou = KuGou(net)
+    private val unison = Unison(net)
+    private val simpMusic = SimpMusic(net)
+
+    suspend fun get(
+        track: Track,
+        preference: LyricsSource = LyricsSource.Auto,
+        refresh: Boolean = false
+    ): Result {
+        val cached = cache.get(track.id)
+        val now = System.currentTimeMillis()
+        val cacheMatchesSource = preference == LyricsSource.Auto || cached?.source == preference.key
+        if (!refresh && cached != null && cacheMatchesSource &&
+            (cached.text != null || now - cached.fetchedAtEpochMs < NEGATIVE_CACHE_TTL_MS)
+        ) {
+            return Result(toLyrics(cached, track), cached.offsetMs)
+        }
+
+        val found = fetch(track, preference)
+        val offset = cached?.offsetMs ?: 0L
+        cache.put(
+            LyricsCacheEntity(
+                trackId = track.id,
+                source = found.source,
+                text = when (found) {
+                    is Lyrics.Synced -> found.raw
+                    is Lyrics.Plain -> found.text
+                    is Lyrics.None -> null
+                },
+                isSynced = found is Lyrics.Synced,
+                fetchedAtEpochMs = now,
+                offsetMs = offset
+            )
+        )
+        cache.prune(300)
+        return Result(found, offset)
+    }
+
+    suspend fun from(track: Track, source: LyricsSource): Lyrics =
+        if (source == LyricsSource.Auto) get(track, source, refresh = true).lyrics
+        else ask(source, track).also { found ->
+            if (found !is Lyrics.None) {
+                val previous = cache.get(track.id)
+                cache.put(
+                    LyricsCacheEntity(
+                        trackId = track.id,
+                        source = found.source,
+                        text = when (found) {
+                            is Lyrics.Synced -> found.raw
+                            is Lyrics.Plain -> found.text
+                            is Lyrics.None -> null
+                        },
+                        isSynced = found is Lyrics.Synced,
+                        fetchedAtEpochMs = System.currentTimeMillis(),
+                        offsetMs = previous?.offsetMs ?: 0L
+                    )
+                )
+            }
+        }
+
+    suspend fun setOffset(trackId: String, offsetMs: Long) =
+        cache.setOffset(trackId, offsetMs.coerceIn(-15_000L, 15_000L))
+
+    private suspend fun fetch(track: Track, preference: LyricsSource): Lyrics = coroutineScope {
+        val order = buildList {
+            if (preference != LyricsSource.Auto) add(preference)
+            addAll(AUTO_ORDER.filter { it != preference })
+        }
+        val answers = order.map { source ->
+            source to async {
+                try {
+                    ask(source, track)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+        var plain: Lyrics.Plain? = null
+        try {
+            for ((source, answer) in answers) {
+                val found = answer.await() ?: continue
+                if (source == preference && found !is Lyrics.None) {
+                    return@coroutineScope found
+                }
+                when (found) {
+                    is Lyrics.Synced -> return@coroutineScope found
+                    is Lyrics.Plain -> if (plain == null) plain = found
+                    is Lyrics.None -> Unit
+                }
+            }
+            plain ?: Lyrics.None()
+        } finally {
+            answers.forEach { it.second.cancel() }
+        }
+    }
+
+    private suspend fun ask(source: LyricsSource, track: Track): Lyrics {
+        val query = query(track) ?: return Lyrics.None(source.key)
+        if (track.isLocal && source == LyricsSource.SimpMusic) return Lyrics.None(source.key)
+
+        val found = try {
+            when (source) {
+                LyricsSource.Auto -> null
+                LyricsSource.BetterLyrics -> betterLyrics.find(query)
+                LyricsSource.LyricsPlus -> lyricsPlus.find(query)
+                LyricsSource.SimpMusic -> simpMusic.find(query)
+                LyricsSource.Lrclib -> lrclib(query)
+                LyricsSource.KuGou -> kuGou.find(query)
+                LyricsSource.Unison -> unison.find(query)
+                LyricsSource.YouTubeMusic -> youtubeLyrics(query)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return Lyrics.None(source.key)
+
+        if (!found.synced) return Lyrics.Plain(found.text.trim(), source.key)
+        val (lines, wordLevel) = Lrc.parse(found.text, query.durationMs)
+        if (lines.none { it.text.isNotBlank() }) return Lyrics.None(source.key)
+        if (lines.all { it.start == 0L }) {
+            return Lyrics.Plain(lines.joinToString("\n") { it.text }, source.key)
+        }
+        return Lyrics.Synced(lines, wordLevel, source.key, found.text)
+    }
+
+    private fun query(track: Track): LyricsQuery? {
+        val artist = track.artist
+            .split(",", "&", " feat.", " ft.")
+            .firstOrNull()
+            ?.removeSuffix(" - Topic")
+            ?.trim()
+            ?.ifBlank { null }
+            ?: return null
+        val videoId = track.playbackUri
+            ?.takeIf { it.startsWith("sonara://ytm/") }
+            ?.substringAfterLast('/')
+            ?.takeIf(String::isNotBlank)
+        return LyricsQuery(
+            title = Lrc.cleanTitle(track.title).ifBlank { track.title },
+            artist = artist,
+            album = track.album,
+            durationMs = track.durationMs,
+            videoId = videoId
+        )
+    }
+
+    private suspend fun lrclib(query: LyricsQuery): Found? = withContext(Dispatchers.IO) {
+        val exact = "https://lrclib.net/api/get".toHttpUrl().newBuilder()
+            .addQueryParameter("track_name", query.title)
+            .addQueryParameter("artist_name", query.artist)
+            .apply {
+                query.album?.takeIf(String::isNotBlank)?.let { addQueryParameter("album_name", it) }
+                query.durationMs?.div(1000)?.takeIf { it > 0 }?.let { addQueryParameter("duration", it.toString()) }
+            }
+            .build()
+        parseLrclib(net.get(exact.toString()))?.let { return@withContext it }
+
+        val search = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
+            .addQueryParameter("track_name", query.title)
+            .addQueryParameter("artist_name", query.artist)
+            .build()
+        val body = net.get(search.toString()) ?: return@withContext null
+        val rows = runCatching { JSONArray(body) }.getOrNull() ?: return@withContext null
+        val targetSeconds = query.durationMs?.div(1000)?.toDouble()
+        val matches = (0 until rows.length()).mapNotNull { index ->
+            rows.optJSONObject(index)
+        }.filter { row ->
+            val duration = row.optDouble("duration", Double.NaN)
+            targetSeconds == null || duration.isNaN() || abs(duration - targetSeconds) <= 5.0
+        }.sortedByDescending { it.optString("syncedLyrics").isNotBlank() }
+        matches.firstNotNullOfOrNull { row -> parseLrclib(row.toString()) }
+    }
+
+    private fun parseLrclib(body: String?): Found? {
+        if (body.isNullOrBlank()) return null
+        val record = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        if (record.optBoolean("instrumental")) return null
+        record.optString("syncedLyrics").takeIf(String::isNotBlank)?.let {
+            return Found(it, true)
+        }
+        return record.optString("plainLyrics").takeIf(String::isNotBlank)?.let {
+            Found(it, false)
+        }
+    }
+
+    private suspend fun youtubeLyrics(query: LyricsQuery): Found? {
+        val videoId = query.videoId ?: return null
+        val browseId = catalog.next(videoId).lyricsBrowseId ?: return null
+        val text = catalog.lyrics(browseId)?.first ?: return null
+        return text.takeIf(String::isNotBlank)?.let { Found(it, false) }
+    }
+
+    private fun toLyrics(entry: LyricsCacheEntity, track: Track): Lyrics {
+        val text = entry.text ?: return Lyrics.None(entry.source)
+        if (!entry.isSynced) return Lyrics.Plain(text, entry.source)
+        val (lines, wordLevel) = Lrc.parse(text, track.durationMs)
+        if (lines.none { it.text.isNotBlank() }) return Lyrics.None(entry.source)
+        return Lyrics.Synced(lines, wordLevel, entry.source, text)
+    }
+
+    companion object {
+        private const val NEGATIVE_CACHE_TTL_MS = 24 * 60 * 60 * 1000L
+        private val AUTO_ORDER = listOf(
+            LyricsSource.BetterLyrics,
+            LyricsSource.LyricsPlus,
+            LyricsSource.Unison,
+            LyricsSource.Lrclib,
+            LyricsSource.KuGou,
+            LyricsSource.SimpMusic,
+            LyricsSource.YouTubeMusic
+        )
+    }
+}
