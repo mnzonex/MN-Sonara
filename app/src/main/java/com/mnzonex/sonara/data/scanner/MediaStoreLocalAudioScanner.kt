@@ -68,12 +68,14 @@ class MediaStoreLocalAudioScanner(context: Context) {
             "${MediaStore.Audio.Media.TITLE} IS NOT NULL"
 
         val genreByAudioId = loadGenreMap()
+        // Room is the app's ordering authority. Avoid sorting the complete MediaStore result
+        // here and then sorting it again in LocalTrackDao.observeAll().
         val cursor = resolver.query(
             audioCollection,
             projection.toTypedArray(),
             selection,
             null,
-            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            null
         ) ?: throw IllegalStateException("MediaStore returned no cursor for the audio library.")
 
         cursor.use { result ->

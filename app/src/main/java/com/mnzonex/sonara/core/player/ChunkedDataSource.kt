@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
 
@@ -148,45 +149,62 @@ class ChunkedDataSource(
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (passthrough) return upstream.read(buffer, offset, length)
         if (length == 0) return 0
-        if (endExclusive != UNKNOWN_END && position >= endExclusive) return C.RESULT_END_OF_INPUT
-        if (!opened) openChunkWithRetry()
 
-        val count = try {
-            upstream.read(buffer, offset, length)
-        } catch (error: InterruptedIOException) {
-            throw error
-        } catch (error: IOException) {
-            if (retries >= MAX_READ_RETRIES) throw error
-            retries += 1
-            closeUpstream()
-            openChunkWithRetry()
-            return read(buffer, offset, length)
-        }
-
-        if (count == C.RESULT_END_OF_INPUT) {
-            val shortRange = bytesReadInChunk < requestedChunkLength
-            closeUpstream()
-
-            if (bytesReadInChunk == 0L || (endExclusive == UNKNOWN_END && shortRange)) {
-                return C.RESULT_END_OF_INPUT
-            }
-            if (shortRange && endExclusive != UNKNOWN_END) {
-                endExclusive = position
-            }
+        // Use a loop rather than recursive reads at chunk boundaries. A premature EOF is not a
+        // valid end-of-track signal when the server promised more bytes in Content-Range.
+        while (true) {
             if (endExclusive != UNKNOWN_END && position >= endExclusive) {
                 return C.RESULT_END_OF_INPUT
             }
+            if (!opened) openChunkWithRetry()
 
-            openChunkWithRetry()
-            return read(buffer, offset, length)
-        }
+            val count = try {
+                upstream.read(buffer, offset, length)
+            } catch (error: InterruptedIOException) {
+                throw error
+            } catch (error: IOException) {
+                if (retries >= MAX_READ_RETRIES) throw error
+                retries += 1
+                closeUpstream()
+                openChunkWithRetry()
+                continue
+            }
 
-        if (count > 0) {
-            position += count
-            bytesReadInChunk += count
-            retries = 0
+            if (count == C.RESULT_END_OF_INPUT) {
+                val rangeIncomplete = bytesReadInChunk < requestedChunkLength
+                closeUpstream()
+
+                if (rangeIncomplete) {
+                    // The current connection ended before the validated byte range was complete.
+                    // Reopen at the exact unread offset instead of silently truncating the song.
+                    if (endExclusive != UNKNOWN_END && position >= endExclusive) {
+                        return C.RESULT_END_OF_INPUT
+                    }
+                    if (retries >= MAX_READ_RETRIES) {
+                        throw EOFException(
+                            "The audio server ended a byte range before all requested bytes arrived."
+                        )
+                    }
+                    retries += 1
+                    openChunkWithRetry()
+                    continue
+                }
+
+                if (endExclusive != UNKNOWN_END && position >= endExclusive) {
+                    return C.RESULT_END_OF_INPUT
+                }
+
+                openChunkWithRetry()
+                continue
+            }
+
+            if (count > 0) {
+                position += count
+                bytesReadInChunk += count
+                retries = 0
+            }
+            return count
         }
-        return count
     }
 
     private fun closeUpstream() {
