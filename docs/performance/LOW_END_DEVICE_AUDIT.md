@@ -29,7 +29,9 @@ Before the performance changes, the installed debug app reported 1,562 accumulat
 
 ## Verification
 
-- `testPerfUnitTest`, `lintDebug`, debug/perf/release assembly and instrumentation compilation are being verified in the final build pass.
+- `testPerfUnitTest`, `lintDebug`, `compilePerfAndroidTestKotlin`, `assembleDebug`, `assemblePerf`, and `assembleRelease` all completed successfully.
+- `lintDebug` reports 0 errors and 14 warnings. The warnings are dependency-version notices; no lint warning was promoted to an error.
+- Release shrinking emitted a non-fatal R8 warning for the optional `META-INF/services/javax.script.ScriptEngineFactory` service entry; the unsigned release APK was still assembled.
 - On the ZTE phone, the targeted instrumentation run passed **13/13** tests:
   - ChunkedDataSource: 8/8
   - LocalLibraryDao: 3/3
