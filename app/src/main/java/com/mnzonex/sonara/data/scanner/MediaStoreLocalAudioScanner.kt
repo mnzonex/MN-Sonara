@@ -62,9 +62,10 @@ class MediaStoreLocalAudioScanner(context: Context) {
                 }
             )
         }
-        val selection = "\${MediaStore.Audio.Media.IS_MUSIC} != 0 AND " +
-            "\${MediaStore.Audio.Media.DURATION} > 0 AND " +
-            "\${MediaStore.Audio.Media.TITLE} IS NOT NULL"
+        // MediaStore's IS_MUSIC flag is missing on audio copied by some file managers.
+        // Use the indexed audio collection and valid duration/title so those songs appear too.
+        val selection = "${MediaStore.Audio.Media.DURATION} > 0 AND " +
+            "${MediaStore.Audio.Media.TITLE} IS NOT NULL"
 
         val genreByAudioId = loadGenreMap()
         val cursor = resolver.query(
@@ -72,7 +73,7 @@ class MediaStoreLocalAudioScanner(context: Context) {
             projection.toTypedArray(),
             selection,
             null,
-            "\${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         ) ?: throw IllegalStateException("MediaStore returned no cursor for the audio library.")
 
         cursor.use { result ->

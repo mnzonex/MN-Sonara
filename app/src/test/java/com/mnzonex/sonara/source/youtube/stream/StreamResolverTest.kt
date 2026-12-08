@@ -1,10 +1,12 @@
 package com.mnzonex.sonara.source.youtube.stream
 
+import java.net.UnknownHostException
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 
@@ -135,6 +137,51 @@ class StreamResolverTest {
 
         assertEquals("visionos", playable.via)
         assertEquals(listOf("newpipe", "visionos"), probedStreams.map { it.via })
+    }
+
+    @Test
+    fun rejectedPlayerClientIsSkippedWhenTheStreamIsResolvedAgain() {
+        resolver.routeOrderOverride = listOf(
+            StreamResolver.Route.VisionOs,
+            StreamResolver.Route.AndroidVr
+        )
+        resolver.routeAttemptOverride = { route, videoId, _ ->
+            ResolvedStream(
+                videoId = videoId,
+                url = "https://audio.example.test/$route",
+                mimeType = "audio/webm",
+                bitrate = 160,
+                expiresAt = System.currentTimeMillis() + ONE_HOUR_MS,
+                durationMs = 180_000L,
+                via = route.name.lowercase()
+            )
+        }
+        resolver.forget("route-fallback-video", "visionos")
+
+        val stream = resolver.resolveBlocking("route-fallback-video")
+
+        assertEquals("androidvr", stream.via)
+    }
+
+    @Test
+    fun stopsTheFallbackLadderImmediatelyWhenThereIsNoNetwork() {
+        var attemptedRoutes = 0
+        resolver.routeOrderOverride = listOf(
+            StreamResolver.Route.NewPipe,
+            StreamResolver.Route.VisionOs,
+            StreamResolver.Route.AndroidVr
+        )
+        resolver.routeAttemptOverride = { _, videoId, _ ->
+            attemptedRoutes += 1
+            throw UnknownHostException("Unable to resolve host")
+        }
+
+        val error = assertThrows(NetworkUnavailableException::class.java) {
+            resolver.resolveBlocking("offline-video")
+        }
+
+        assertTrue(error.message.orEmpty().contains("No internet connection"))
+        assertEquals(1, attemptedRoutes)
     }
 
     @Test

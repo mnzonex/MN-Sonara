@@ -64,8 +64,8 @@ fun TrackArtwork(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant),
-                error = painterResource(R.drawable.ic_sonara_mark),
-                fallback = painterResource(R.drawable.ic_sonara_mark)
+                error = painterResource(R.drawable.sonara_glass_icon),
+                fallback = painterResource(R.drawable.sonara_glass_icon)
             )
         }
         return
@@ -101,7 +101,7 @@ fun TrackArtwork(
             contentAlignment = Alignment.Center
         ) {
             Image(
-                painter = painterResource(R.drawable.ic_sonara_mark),
+                painter = painterResource(R.drawable.sonara_glass_icon),
                 contentDescription = description,
                 modifier = Modifier.fillMaxSize(0.38f),
                 contentScale = ContentScale.Fit

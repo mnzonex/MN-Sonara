@@ -11,11 +11,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -98,7 +102,11 @@ fun SonaraAppShell(
         val (homeResult, exploreResult) = coroutineScope {
             val home = async {
                 try {
-                    Result.success(youtubeMusicProvider.home(pages = 2))
+                    // Publish each successful response immediately. The Home feed can render
+                    // as soon as either endpoint returns instead of waiting for the slower one.
+                    val shelves = youtubeMusicProvider.home(pages = 1)
+                    if (shelves.isNotEmpty()) homeShelves = shelves
+                    Result.success(shelves)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -107,7 +115,9 @@ fun SonaraAppShell(
             }
             val explore = async {
                 try {
-                    Result.success(youtubeMusicProvider.explore())
+                    val page = youtubeMusicProvider.explore()
+                    explorePage = page
+                    Result.success(page)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -117,12 +127,13 @@ fun SonaraAppShell(
             home.await() to explore.await()
         }
 
-        homeShelves = homeResult.getOrDefault(emptyList())
-        explorePage = exploreResult.getOrNull()
-        if (homeShelves.isEmpty() && explorePage?.shelves.orEmpty().isEmpty()) {
-            homeError = "Check your internet connection and try again."
-        } else if (homeResult.isFailure || exploreResult.isFailure) {
-            homeError = "Some sections were unavailable."
+        // Keep the last successful sections when a later network refresh fails.
+
+        val hasAnyHomeContent = homeShelves.isNotEmpty() || explorePage?.shelves.orEmpty().isNotEmpty()
+        homeError = when {
+            !hasAnyHomeContent -> "Check your internet connection and try again."
+            homeResult.isFailure || exploreResult.isFailure -> "Some sections couldn't refresh. Showing your last loaded music."
+            else -> null
         }
         homeLoading = false
     }
@@ -225,10 +236,18 @@ fun SonaraAppShell(
                         onTogglePlayback = viewModel::toggleCurrentPlayback
                     )
                 }
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 0.dp
+                Surface(
+                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
+                    )
                 ) {
+                    NavigationBar(
+                        containerColor = Color.Transparent,
+                        tonalElevation = 0.dp
+                    ) {
                     SonaraTab.entries.forEach { tab ->
                         NavigationBarItem(
                             selected = selectedTab == tab,
@@ -246,6 +265,7 @@ fun SonaraAppShell(
                             label = { Text(tab.label, fontSize = 10.sp) },
                             alwaysShowLabel = true
                         )
+                        }
                     }
                 }
             }

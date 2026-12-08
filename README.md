@@ -50,7 +50,7 @@ The app is local-first. It works without a Sonara account or custom media-storag
 - Local playback uses MediaStore content URIs; Sonara does not copy music files.
 - YouTube Music tracks use stable `sonara://ytm/{videoId}` media IDs that are resolved to temporary audio URLs when playback starts.
 - The resolver tries direct YouTube InnerTube player clients and NewPipe Extractor fallbacks. Each candidate must pass a real byte probe and receives client-matched request headers.
-- Audio is read in bounded byte ranges (1 MiB normally, 512 KiB for selected clients) with retries from the exact interrupted offset. Expired/rejected URLs get one fresh-resolution attempt.
+- Audio is read in bounded byte ranges (1 MiB normally, 512 KiB for selected clients) with retries from the exact interrupted offset. If a route fails before audio starts, Sonara invalidates that player client and tries up to three alternate routes before reporting a playback error.
 - The 128 MiB LRU disk cache is keyed by video ID and selected stream format/itag, so audio bytes from different formats are never mixed. A fully cached track can replay offline while it remains in the cache; this is not a permanent offline download.
 - Playback and stream errors are reflected in Media3 state so the UI can provide retry and fallback feedback.
 - Buffering keeps the Play/Pause control visible with a progress ring, and artwork uses a neutral loading surface to avoid a fallback-logo flash.
@@ -122,7 +122,7 @@ Live YouTube Music discovery and audio streaming require a working internet conn
 
 ## Roadmap
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the current implementation status, physical-device test results, open-source feature research and the phased next steps.
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the current implementation status, physical-device test results, open-source feature research and the phased next steps. See [Hidara–Sonara feature parity and source provenance](docs/source-integration/HIDARA-SONARA-PARITY.md) for the feature-by-feature comparison and the modules directly reused, adapted or written for Sonara.
 
 ## Signing and distribution
 

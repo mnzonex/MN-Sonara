@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.mnzonex.sonara.R
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -97,15 +100,13 @@ fun YouTubeMusicHomeTab(
                         letterSpacing = 1.8.sp
                     )
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 23.sp)
-                    }
-                }
+                Image(
+                    painter = painterResource(R.drawable.sonara_glass_icon),
+                    contentDescription = "MN Sonara",
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                )
             }
         }
 

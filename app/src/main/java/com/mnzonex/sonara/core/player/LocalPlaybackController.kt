@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -27,6 +28,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.Executor
 
 /**
@@ -185,8 +190,14 @@ class LocalPlaybackController(context: Context) : PlaybackController {
             (controller.playWhenReady && controller.playbackState != Player.STATE_ENDED)
         desiredPlayWhenReady = !playbackIsActive
         if (desiredPlayWhenReady) {
-            if (controller.playbackState == Player.STATE_ENDED) {
-                controller.seekToDefaultPosition()
+            when (controller.playbackState) {
+                Player.STATE_ENDED -> controller.seekToDefaultPosition()
+                // ExoPlayer returns to IDLE after a load/source error. A Play tap must prepare
+                // the current MediaItem again; play() alone does not restart a failed source.
+                Player.STATE_IDLE -> if (controller.currentMediaItem != null) {
+                    _playbackState.update { it.copy(isBuffering = true, errorMessage = null) }
+                    controller.prepare()
+                }
             }
             controller.play()
         } else {
@@ -301,15 +312,23 @@ class LocalPlaybackController(context: Context) : PlaybackController {
                 runCatching { controller.pause() }
                 progressJob?.cancel()
                 progressJob = null
+
+                val message = friendlyPlaybackMessage(error)
+                runCatching {
+                    android.util.Log.e(
+                        "SonaraPlayback",
+                        "Media3 failed code=${error.errorCodeName} message=${error.message}",
+                        error
+                    )
+                }
                 _playbackState.update {
                     it.copy(
                         isPlaying = false,
                         isBuffering = false,
-                        errorMessage = error.message?.takeIf(String::isNotBlank)
-                            ?: "Playback stopped because this audio could not be played."
+                        errorMessage = message
                     )
                 }
-                playbackErrorHandler?.invoke(error)
+                playbackErrorHandler?.invoke(IllegalStateException(message, error))
             }
         }
 
@@ -390,16 +409,59 @@ class LocalPlaybackController(context: Context) : PlaybackController {
         }
     }
 
+    private fun friendlyPlaybackMessage(error: Throwable): String {
+        val causes = generateSequence(error) { it.cause }.take(12).toList()
+        val mediaError = causes.filterIsInstance<PlaybackException>().firstOrNull()
+        val errorCode = mediaError?.errorCodeName.orEmpty().uppercase()
+        val responseCode = causes
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()
+            ?.responseCode
+
+        if (causes.any { it is UnknownHostException || it is NoRouteToHostException }) {
+            return "No internet connection. Connect Wi-Fi or mobile data to stream this song."
+        }
+        val socketMessage = causes.filterIsInstance<SocketException>()
+            .firstOrNull()?.message.orEmpty().lowercase()
+        if (socketMessage.contains("network is unreachable") ||
+            socketMessage.contains("no route to host")
+        ) {
+            return "No internet connection. Connect Wi-Fi or mobile data to stream this song."
+        }
+        if (causes.any { it is SocketTimeoutException } ||
+            errorCode.contains("NETWORK_CONNECTION_TIMEOUT")
+        ) {
+            return "Your connection is too slow right now. Check the signal and tap Play to retry."
+        }
+        if (responseCode == 403 || responseCode == 429) {
+            return "YouTube temporarily rejected this stream. Try again in a moment or choose another song."
+        }
+        if (responseCode == 404 || responseCode == 410) {
+            return "This stream link has expired. Tap Play to request a fresh link."
+        }
+        if (errorCode.contains("NETWORK_CONNECTION_FAILED")) {
+            return "The internet connection dropped. Reconnect and tap Play to continue."
+        }
+        if (errorCode.contains("DECODING_FORMAT_UNSUPPORTED") ||
+            errorCode.contains("PARSING_CONTAINER_MALFORMED")
+        ) {
+            return "This song's audio format could not be decoded. Try another version of the song."
+        }
+        return "This song couldn't be played. Check your connection or try another song."
+    }
+
     private fun reportPlaybackError(error: Throwable, request: Long) {
         if (!isLatestRequest(request)) return
-        val message = error.message?.takeIf(String::isNotBlank)
-            ?: "Playback could not be started. Try another audio file."
+        val message = friendlyPlaybackMessage(error)
+        runCatching {
+            android.util.Log.e("SonaraPlayback", "Could not start playback: ${error.message}", error)
+        }
         progressJob?.cancel()
         progressJob = null
         _playbackState.update {
             it.copy(isPlaying = false, isBuffering = false, errorMessage = message)
         }
-        playbackErrorHandler?.invoke(error)
+        playbackErrorHandler?.invoke(IllegalStateException(message, error))
     }
 
     private fun reportControlError(error: Throwable) {

@@ -4,6 +4,9 @@
  */
 package com.mnzonex.sonara.source.youtube.stream
 import com.mnzonex.sonara.source.youtube.innertube.YtmAuth
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.UnknownHostException
 import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -151,6 +154,9 @@ enum class StreamQuality { High, Normal, DataSaver }
 
 open class StreamUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+class NetworkUnavailableException(message: String, cause: Throwable? = null) :
+    StreamUnavailableException(message, cause)
+
 /**
  * YouTube's "Sign in to confirm you're not a bot", after every route was
  * tried. It happens a lot on VPNs and datacenter addresses. The message says
@@ -187,6 +193,7 @@ class StreamResolver(
     private val onVpn: () -> Boolean = { false },
 ) {
     private val cache = ConcurrentHashMap<String, ResolvedStream>()
+    private val failedRoutes = ConcurrentHashMap<String, MutableSet<Route>>()
     private val json = Json { ignoreUnknownKeys = true }
 
     /** Test seams for route and byte-probe failure cases. */
@@ -211,6 +218,7 @@ class StreamResolver(
         allFailedAt = 0
         winner = null
         visitor = null
+        failedRoutes.clear()
     }
 
     init {
@@ -222,6 +230,16 @@ class StreamResolver(
 
     fun forget(videoId: String) {
         cache.remove(videoId)
+        failedRoutes.remove(videoId)
+    }
+
+    /** Invalidate one expired/rejected player client and continue through the remaining routes. */
+    fun forget(videoId: String, failedVia: String) {
+        cache.remove(videoId)
+        val routeName = failedVia.substringBefore('+').trim()
+        val route = Route.entries.firstOrNull { it.name.equals(routeName, ignoreCase = true) }
+            ?: return
+        failedRoutes.computeIfAbsent(videoId) { ConcurrentHashMap.newKeySet<Route>() }.add(route)
     }
 
     /** Blocking; call off the main thread (ExoPlayer's loader threads are fine). */
@@ -263,11 +281,14 @@ class StreamResolver(
         var botCheck = false
         var last: Exception? = null
         // After a full miss, once more with a brand-new visitor id: YouTube often lets a fresh one through
+        val excluded = failedRoutes[videoId].orEmpty()
         val second = listOf(Route.VisionOs, Route.AndroidVr, Route.IosProducer, Route.Android)
-        val tries = routes().map { it to false } + second.map { it to true }
+            .filterNot { it in excluded }
+        val tries = routes().filterNot { it in excluded }.map { it to false } +
+            second.map { it to true }
         for ((route, fresh) in tries) {
             if (fresh && !botCheck) break
-            if (fresh && route == second.first()) visitor(fresh = true)
+            if (fresh && route == second.firstOrNull()) visitor(fresh = true)
             try {
                 val stream = attempt(route, videoId, quality)
                 streamProbe(stream)
@@ -278,9 +299,16 @@ class StreamResolver(
                     winnerAt = System.currentTimeMillis()
                 }
                 allFailedAt = 0
+                failedRoutes.remove(videoId)
                 logRoute(route, "ok", stream)
                 return stream
             } catch (e: Exception) {
+                if (isNetworkUnavailable(e)) {
+                    throw NetworkUnavailableException(
+                        "No internet connection. Connect Wi-Fi or mobile data to stream this song.",
+                        e
+                    )
+                }
                 last = e
                 runCatching {
                     android.util.Log.w(
@@ -290,10 +318,8 @@ class StreamResolver(
                 }
                 val bot = isBotCheck(e)
                 botCheck = botCheck || bot
-                // A song that's private, removed or region-locked won't play by any other route either
-                if (route == Route.NewPipe && !bot && e is ContentNotAvailableException) {
-                    throw StreamUnavailableException("This song isn't available on YouTube: ${e.message}", e)
-                }
+                // Keep trying alternate clients. NewPipe can reject one route while another
+                // InnerTube client still has a usable stream for the same video ID.
             }
         }
         if (botCheck) {
@@ -306,6 +332,17 @@ class StreamResolver(
     /** For tests: one route on its own, checked the same way the ladder checks it. */
     internal fun viaRoute(route: Route, videoId: String): ResolvedStream =
         attempt(route, videoId, quality()).also(streamProbe)
+
+    private fun isNetworkUnavailable(error: Throwable): Boolean {
+        val causes = generateSequence(error) { it.cause }.take(12)
+        return causes.any {
+            it is UnknownHostException || it is NoRouteToHostException ||
+                (it is SocketException && it.message.orEmpty().lowercase().let { message ->
+                    message.contains("network is unreachable") ||
+                        message.contains("no route to host")
+                })
+        }
+    }
 
     private fun isBotCheck(e: Throwable): Boolean = generateSequence(e) { it.cause }.any {
         it is SignInConfirmNotBotException || it is BotWall ||
@@ -490,8 +527,7 @@ class StreamResolver(
         return YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(videoId, signed)
     }
 
-    /** A candidate must serve real media bytes before ExoPlayer is pointed at it. */
-    /** A candidate must serve bytes near the start and beyond the first megabyte. */
+    /** A candidate must serve byte ranges near the start and beyond the first megabyte. */
     private fun probe(stream: ResolvedStream) {
         val size = CLEN.find(stream.url)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val start = if (size > DEEP_PROBE + 2L) DEEP_PROBE else 0L
@@ -501,8 +537,18 @@ class StreamResolver(
             .apply { stream.headers.forEach { (k, v) -> header(k, v) } }
             .build()
         client.newCall(request).execute().use { response ->
-            if (response.code != 206 && response.code != 200) {
-                throw StreamUnavailableException("${stream.via} stream answered ${response.code}")
+            if (response.code != 206) {
+                throw StreamUnavailableException(
+                    "${stream.via} stream did not honour the byte-range probe (HTTP ${response.code})"
+                )
+            }
+            val contentRange = response.header("Content-Range")
+                ?: throw StreamUnavailableException("${stream.via} stream omitted Content-Range.")
+            val rangeMatch = CONTENT_RANGE.matchEntire(contentRange.trim())
+                ?: throw StreamUnavailableException("${stream.via} returned an invalid Content-Range.")
+            val actualStart = rangeMatch.groupValues[1].toLongOrNull()
+            if (actualStart != start) {
+                throw StreamUnavailableException("${stream.via} returned the wrong audio byte range.")
             }
             val contentType = response.header("Content-Type").orEmpty().substringBefore(';').trim()
             if (contentType.isNotBlank() &&
@@ -529,6 +575,7 @@ class StreamResolver(
         private const val VISITOR_TTL_MS = 6 * 3600_000L
         private const val DEEP_PROBE = 1_100_000L
         private val CLEN = Regex("""[?&]clen=(\d+)""")
+        private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
         private val CLIENT_PARAM = Regex("""[?&]c=([A-Za-z0-9_]+)""")
         private val EXPIRE = Regex("""[?&]expire=(\d+)""")
         private val VISITOR = Regex(""""(Cg[A-Za-z0-9_%-]{20,})"""")

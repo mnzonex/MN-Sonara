@@ -10,10 +10,10 @@ import java.io.IOException
 import java.io.InterruptedIOException
 
 /**
- * Reads Googlevideo audio URLs in bounded byte ranges.
+ * Reads Googlevideo audio in bounded byte ranges.
  *
- * A dropped mobile connection only retries the current range from the byte offset already read,
- * rather than restarting the complete song request. Non-Googlevideo/local sources pass through.
+ * If a mobile connection drops, the current range is reopened at the exact unread byte offset.
+ * Non-Googlevideo sources (including local MediaStore audio) are passed through unchanged.
  */
 @UnstableApi
 class ChunkedDataSource(
@@ -32,15 +32,13 @@ class ChunkedDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         close()
-        val size = chunkFor(dataSpec.uri)
-        if (size <= 0L) {
+        chunkSize = chunkFor(dataSpec.uri)
+        if (chunkSize <= 0L) {
             passthrough = true
             return upstream.open(dataSpec)
         }
 
-        passthrough = false
         originalSpec = dataSpec
-        chunkSize = size
         position = dataSpec.position
         retries = 0
 
@@ -54,10 +52,6 @@ class ChunkedDataSource(
         if (endExclusive >= 0L && endExclusive <= position) return 0L
 
         openChunkWithRetry()
-        if (endExclusive == UNKNOWN_END) {
-            endExclusive = totalFromHeaders() ?: UNKNOWN_END
-        }
-
         return if (endExclusive != UNKNOWN_END) {
             (endExclusive - dataSpec.position).coerceAtLeast(0L)
         } else {
@@ -67,16 +61,19 @@ class ChunkedDataSource(
 
     private fun openChunkWithRetry() {
         var lastError: IOException? = null
-        repeat(MAX_RETRIES + 1) { attempt ->
+        repeat(MAX_OPEN_RETRIES + 1) { attempt ->
             try {
                 openChunk()
                 return
             } catch (error: InterruptedIOException) {
                 throw error
+            } catch (error: RangeNotSupportedException) {
+                closeUpstream()
+                throw error
             } catch (error: IOException) {
                 lastError = error
                 closeUpstream()
-                if (attempt == MAX_RETRIES) throw error
+                if (attempt == MAX_OPEN_RETRIES) throw error
             }
         }
         throw lastError ?: IOException("Unable to open the next audio range.")
@@ -100,18 +97,53 @@ class ChunkedDataSource(
             .setPosition(position)
             .setLength(requestedChunkLength)
             .build()
+
         upstream.open(chunkSpec)
         opened = true
+
+        // Never concatenate bytes from the beginning of the file when a CDN silently ignores
+        // a non-zero Range request. That produces a playable-looking but corrupted audio stream.
+        val range = parseContentRange(upstream.responseHeaders)
+            ?: throw RangeNotSupportedException("The audio server did not return a Content-Range header.")
+        if (range.first != position) {
+            throw RangeNotSupportedException(
+                "The audio server returned byte ${range.first} when byte $position was requested."
+            )
+        }
+
+        val actualLength = range.last - range.first + 1L
+        if (actualLength <= 0L || actualLength > requestedChunkLength) {
+            throw RangeNotSupportedException("The audio server returned an invalid byte range.")
+        }
+
+        requestedChunkLength = actualLength
+        if (range.total != UNKNOWN_END) {
+            endExclusive = range.total
+        } else if (actualLength < minOf(chunkSize, remaining)) {
+            // A shorter final range with no declared total still gives us an unambiguous EOF.
+            endExclusive = position + actualLength
+        }
     }
 
-    private fun totalFromHeaders(): Long? =
-        upstream.responseHeaders.entries
+    private data class ContentRange(
+        val first: Long,
+        val last: Long,
+        val total: Long
+    )
+
+    private fun parseContentRange(headers: Map<String, List<String>>): ContentRange? {
+        val value = headers.entries
             .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
             ?.value
             ?.firstOrNull()
-            ?.substringAfterLast('/')
-            ?.trim()
-            ?.toLongOrNull()
+            ?: return null
+        val match = CONTENT_RANGE.matchEntire(value.trim()) ?: return null
+        val first = match.groupValues[1].toLongOrNull() ?: return null
+        val last = match.groupValues[2].toLongOrNull() ?: return null
+        val total = match.groupValues[3].takeUnless { it == "*" }?.toLongOrNull() ?: UNKNOWN_END
+        if (last < first || (total != UNKNOWN_END && last >= total)) return null
+        return ContentRange(first, last, total)
+    }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (passthrough) return upstream.read(buffer, offset, length)
@@ -124,7 +156,7 @@ class ChunkedDataSource(
         } catch (error: InterruptedIOException) {
             throw error
         } catch (error: IOException) {
-            if (retries >= MAX_RETRIES) throw error
+            if (retries >= MAX_READ_RETRIES) throw error
             retries += 1
             closeUpstream()
             openChunkWithRetry()
@@ -186,11 +218,15 @@ class ChunkedDataSource(
         upstream.addTransferListener(transferListener)
     }
 
+    private class RangeNotSupportedException(message: String) : IOException(message)
+
     companion object {
-        private const val MAX_RETRIES = 3
+        private const val MAX_OPEN_RETRIES = 2
+        private const val MAX_READ_RETRIES = 3
         private const val UNKNOWN_END = -1L
         const val CHUNK_BYTES = 1L shl 20
         const val SMALL_CHUNK_BYTES = 512L shl 10
+        private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
 
         fun chunkFor(uri: Uri): Long {
             val host = uri.host ?: return 0L

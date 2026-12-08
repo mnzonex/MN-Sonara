@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -135,17 +138,13 @@ fun LibraryScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                modifier = Modifier.size(36.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Image(
-                    painter = androidx.compose.ui.res.painterResource(R.drawable.ic_sonara_mark),
-                    contentDescription = "Sonara",
-                    modifier = Modifier.padding(5.dp)
-                )
-            }
+            Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.sonara_glass_icon),
+                contentDescription = "MN Sonara",
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            )
             Text(
                 text = "sonara",
                 modifier = Modifier.padding(start = 11.dp),
@@ -164,22 +163,7 @@ fun LibraryScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(28.dp))
-        Text(
-            text = "Your music,\nyour quiet space.",
-            color = MaterialTheme.colorScheme.onBackground,
-            fontSize = 34.sp,
-            lineHeight = 40.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = (-0.8).sp
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "A simple home for the songs on your device.",
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
-            fontSize = 14.sp
-        )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -252,6 +236,13 @@ fun LibraryScreen(
                 onValueChange = { localSearchQuery = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.56f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.34f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.68f),
+                    unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+                ),
                 label = { Text("Search your music") },
                 placeholder = { Text("Song, artist, album, folder…") }
             )
@@ -1081,7 +1072,11 @@ internal fun MiniPlayer(
             .fillMaxWidth()
             .clickable(onClick = onOpen),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+        )
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),

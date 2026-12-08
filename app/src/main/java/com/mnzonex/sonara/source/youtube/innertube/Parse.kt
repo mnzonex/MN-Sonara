@@ -25,6 +25,10 @@ internal object Parse {
     private val TYPE_LABELS = setOf("Song", "Video", "Episode", "Album", "Single", "EP", "Playlist", "Artist", "Profile", "Podcast")
     private const val DOT = " • "
 
+    /** YouTube's video thumbnail when Music omits its own artwork renderer. */
+    private fun videoThumbnail(videoId: String): String =
+        "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
     /** The biggest thumbnail, resized up when it's a resizable Google image. */
     fun thumbnail(thumbnails: JsonElement?, size: Int = 544): String? {
         val url = thumbnails.arr?.lastOrNull().at("url").str ?: return null
@@ -34,9 +38,8 @@ internal object Parse {
     fun upscale(url: String, size: Int = 544): String = when {
         url.contains("googleusercontent.com") || url.contains("ggpht.com") ->
             url.replace(Regex("""=w\d+-h\d+.*$"""), "=w$size-h$size-l90-rj")
-        // Video frames: the 16:9 one has no letterbox bars, so it crops cleanly to a square
-        url.contains("i.ytimg.com") -> Regex("""/vi(?:_webp)?/([^/]+)/""").find(url)?.groupValues?.get(1)
-            ?.let { "https://i.ytimg.com/vi/$it/hq720.jpg" } ?: url.substringBefore("?")
+        // Preserve YouTube's actual thumbnail variant. Not every video has an hq720.jpg.
+        url.contains("i.ytimg.com") -> url.substringBefore("?")
         else -> url
     }
 
@@ -136,7 +139,7 @@ internal object Parse {
                 artists = line.artists,
                 album = line.album ?: rest.firstNotNullOfOrNull { it.album },
                 durationMs = line.durationMs ?: rest.firstNotNullOfOrNull { it.durationMs } ?: durationMs(fixed),
-                thumbnail = thumb,
+                thumbnail = thumb ?: videoThumbnail(videoId),
                 isVideo = videoType != null && videoType != "MUSIC_VIDEO_TYPE_ATV",
                 explicit = r.find("badges")?.toString()?.contains("MUSIC_EXPLICIT_BADGE") == true,
             )
@@ -156,7 +159,7 @@ internal object Parse {
             val line = byline(subtitle)
             val videoType = r.at("navigationEndpoint", "watchEndpoint", "watchEndpointMusicSupportedConfigs",
                 "watchEndpointMusicConfig", "musicVideoType").str
-            return Song(videoId, title, line.artists, line.album, line.durationMs, thumb,
+            return Song(videoId, title, line.artists, line.album, line.durationMs, thumb ?: videoThumbnail(videoId),
                 isVideo = videoType != null && videoType != "MUSIC_VIDEO_TYPE_ATV")
         }
         val id = browseId(r) ?: return null
@@ -176,7 +179,7 @@ internal object Parse {
             artists = line.artists,
             album = line.album,
             durationMs = durationMs(r.at("lengthText").text),
-            thumbnail = thumbnail(r.at("thumbnail", "thumbnails")),
+            thumbnail = thumbnail(r.at("thumbnail", "thumbnails")) ?: videoThumbnail(id),
         )
     }
 
@@ -211,7 +214,7 @@ internal object Parse {
         val videoId = titleRun.at("navigationEndpoint", "watchEndpoint", "videoId").str
         if (videoId != null) {
             val line = byline(r.at("subtitle", "runs"))
-            return Song(videoId, title, line.artists, line.album, line.durationMs, thumb)
+            return Song(videoId, title, line.artists, line.album, line.durationMs, thumb ?: videoThumbnail(videoId))
         }
         val id = titleRun.at("navigationEndpoint", "browseEndpoint", "browseId").str ?: return null
         return itemForBrowse(id, title, r.at("subtitle", "runs"), thumb, pageType(titleRun))

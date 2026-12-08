@@ -17,6 +17,15 @@ class YouTubeMusicParserTest {
     }
 
     @Test
+    fun preservesAnExistingYouTubeThumbnailInsteadOfAssumingHq720Exists() {
+        val original = "https://i.ytimg.com/vi/video789/hqdefault.jpg?width=544"
+        assertEquals(
+            "https://i.ytimg.com/vi/video789/hqdefault.jpg",
+            Parse.upscale(original)
+        )
+    }
+
+    @Test
     fun missingRendererReturnsNoItemInsteadOfCrashing() {
         assertNull(Parse.responsiveItem(Json.parseToJsonElement("{}")))
         assertNull(Parse.twoRowItem(Json.parseToJsonElement("""{"contents":[]}""")))
@@ -70,7 +79,7 @@ class YouTubeMusicParserTest {
         assertEquals("Test Track", song.title)
         assertEquals("Test Artist", song.artistLine)
         assertNull(song.album)
-        assertNull(song.thumbnail)
+        assertEquals("https://i.ytimg.com/vi/video123/hqdefault.jpg", song.thumbnail)
     }
 
     @Test

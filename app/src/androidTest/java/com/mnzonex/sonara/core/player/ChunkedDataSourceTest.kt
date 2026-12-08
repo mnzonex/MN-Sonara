@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,7 +19,8 @@ import org.junit.runner.RunWith
 @UnstableApi
 private class FakeRangeDataSource(
     private val bytes: ByteArray,
-    private val dropAfterBytes: Long = -1L
+    private val dropAfterBytes: Long = -1L,
+    private val ignoreRange: Boolean = false
 ) : DataSource {
     val requests = mutableListOf<Pair<Long, Long>>()
     private var position = 0L
@@ -26,10 +28,11 @@ private class FakeRangeDataSource(
     private var sent = 0L
     private var dropped = false
     private var currentSpec: DataSpec? = null
+    private var responseHeaders: Map<String, List<String>> = emptyMap()
 
     override fun open(dataSpec: DataSpec): Long {
         currentSpec = dataSpec
-        position = dataSpec.position
+        position = if (ignoreRange) 0L else dataSpec.position
         val requested = if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
             bytes.size.toLong() - position
         } else {
@@ -37,6 +40,13 @@ private class FakeRangeDataSource(
         }
         remaining = minOf(requested, bytes.size.toLong() - position)
         requests += dataSpec.position to dataSpec.length
+
+        responseHeaders = if (ignoreRange) {
+            mapOf("Content-Length" to listOf(bytes.size.toString()))
+        } else {
+            val last = (position + remaining - 1L).coerceAtLeast(position)
+            mapOf("Content-Range" to listOf("bytes $position-$last/${bytes.size}"))
+        }
         return remaining
     }
 
@@ -61,7 +71,7 @@ private class FakeRangeDataSource(
     }
 
     override fun getUri(): Uri? = currentSpec?.uri
-    override fun getResponseHeaders(): Map<String, List<String>> = emptyMap()
+    override fun getResponseHeaders(): Map<String, List<String>> = responseHeaders
     override fun close() = Unit
     override fun addTransferListener(transferListener: TransferListener) = Unit
 }
@@ -71,10 +81,13 @@ private class FakeRangeDataSource(
 class ChunkedDataSourceTest {
     private val bytes = ByteArray(2_600_000) { (it * 31 % 251).toByte() }
 
-    private fun readAll(source: DataSource, uri: Uri): ByteArray {
+    private fun readAll(source: DataSource, uri: Uri): ByteArray =
+        readAll(source, DataSpec(uri))
+
+    private fun readAll(source: DataSource, dataSpec: DataSpec): ByteArray {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(32 * 1024)
-        source.open(DataSpec(uri))
+        source.open(dataSpec)
         while (true) {
             val count = source.read(buffer, 0, buffer.size)
             if (count == C.RESULT_END_OF_INPUT) break
@@ -84,8 +97,12 @@ class ChunkedDataSourceTest {
         return output.toByteArray()
     }
 
-    private fun youtubeUri(client: String = "WEB_REMIX"): Uri = Uri.parse(
-        "https://rr1---sn-abc.googlevideo.com/videoplayback?c=$client&clen=${bytes.size}"
+    private fun youtubeUri(
+        client: String = "WEB_REMIX",
+        includeLength: Boolean = true
+    ): Uri = Uri.parse(
+        "https://rr1---sn-abc.googlevideo.com/videoplayback?c=$client" +
+            if (includeLength) "&clen=${bytes.size}" else ""
     )
 
     @Test
@@ -120,6 +137,44 @@ class ChunkedDataSourceTest {
         assertArrayEquals(bytes, actual)
         assertEquals(5, upstream.requests.size)
         assertTrue(upstream.requests.all { it.second <= ChunkedDataSource.SMALL_CHUNK_BYTES })
+    }
+
+    @Test
+    fun rejectsAHostThatIgnoresNonZeroRangeRequests() {
+        val upstream = FakeRangeDataSource(bytes, ignoreRange = true)
+        val source = ChunkedDataSource(upstream)
+
+        assertThrows(IOException::class.java) {
+            source.open(DataSpec(youtubeUri()))
+        }
+        assertTrue("A non-zero response offset must never be silently accepted.", upstream.requests.size <= 2)
+    }
+
+    @Test
+    fun canStartReadingFromASeekPosition() {
+        val upstream = FakeRangeDataSource(bytes)
+        val result = readAll(
+            ChunkedDataSource(upstream),
+            DataSpec.Builder()
+                .setUri(youtubeUri("IOS"))
+                .setPosition(1_500_000L)
+                .build()
+        )
+
+        assertArrayEquals(bytes.copyOfRange(1_500_000, bytes.size), result)
+        assertEquals(1_500_000L, upstream.requests.first().first)
+    }
+
+    @Test
+    fun discoversTheLengthFromContentRangeWhenClenIsMissing() {
+        val upstream = FakeRangeDataSource(bytes)
+        val result = readAll(
+            ChunkedDataSource(upstream),
+            youtubeUri(includeLength = false)
+        )
+
+        assertArrayEquals(bytes, result)
+        assertEquals(3, upstream.requests.size)
     }
 
     @Test

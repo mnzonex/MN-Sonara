@@ -73,7 +73,7 @@ class SonaraMediaDataSourceFactory(
             // The resolver URL cache is in memory only. Check the completed audio cache first so
             // a fully listened-to song can be replayed after a restart with no network.
             openFromCompleteCache(dataSpec, videoId)?.let { return it }
-            return openResolved(dataSpec, videoId, retryUrl = true)
+            return openResolved(dataSpec, videoId, fallbackRoutesRemaining = MAX_ROUTE_FALLBACKS)
         }
 
         private fun openFromCompleteCache(original: DataSpec, videoId: String): Long? {
@@ -125,7 +125,7 @@ class SonaraMediaDataSourceFactory(
         private fun openResolved(
             original: DataSpec,
             videoId: String,
-            retryUrl: Boolean
+            fallbackRoutesRemaining: Int
         ): Long {
             val stream = resolver.resolveBlocking(videoId)
             val source = newRemoteSource()
@@ -145,28 +145,40 @@ class SonaraMediaDataSourceFactory(
             } catch (error: HttpDataSource.InvalidResponseCodeException) {
                 source.close()
                 active = null
-                if (retryUrl && error.responseCode in RETRY_CODES) {
+                if (fallbackRoutesRemaining > 0 && error.responseCode in RETRY_CODES) {
                     android.util.Log.w(
                         TAG,
-                        "Stream URL returned HTTP ${error.responseCode}; resolving a fresh route."
+                        "Stream route ${stream.via} returned HTTP ${error.responseCode}; trying another player client."
                     )
-                    resolver.forget(videoId)
-                    openResolved(original, videoId, retryUrl = false)
+                    resolver.forget(videoId, stream.via)
+                    openResolved(original, videoId, fallbackRoutesRemaining - 1)
                 } else {
                     throw error
                 }
             } catch (error: java.io.IOException) {
                 source.close()
                 active = null
-                if (retryUrl && error !is java.io.InterruptedIOException) {
-                    android.util.Log.w(TAG, "Stream open failed; resolving a fresh URL.", error)
-                    resolver.forget(videoId)
-                    openResolved(original, videoId, retryUrl = false)
+                if (
+                    fallbackRoutesRemaining > 0 &&
+                    error !is java.io.InterruptedIOException &&
+                    !isOfflineFailure(error)
+                ) {
+                    android.util.Log.w(TAG, "Stream route ${stream.via} failed before audio started; trying another client.", error)
+                    resolver.forget(videoId, stream.via)
+                    openResolved(original, videoId, fallbackRoutesRemaining - 1)
                 } else {
                     throw error
                 }
             }
         }
+
+        private fun isOfflineFailure(error: Throwable): Boolean =
+            generateSequence(error) { it.cause }.take(12).any {
+                it is java.net.UnknownHostException || it is java.net.NoRouteToHostException ||
+                    (it is java.net.SocketException && it.message.orEmpty().lowercase().let { message ->
+                        message.contains("network is unreachable") || message.contains("no route to host")
+                    })
+            }
 
         private fun newRemoteSource(): DataSource =
             remoteFactory.createDataSource().also { source ->
@@ -200,6 +212,7 @@ class SonaraMediaDataSourceFactory(
         const val YOUTUBE_HOST = "ytm"
         private const val CACHE_PREFIX = "youtube-music:"
         private const val CACHE_LENGTH_KEY = "exo_len"
+        private const val MAX_ROUTE_FALLBACKS = 3
         private const val TAG = "SonaraStream"
         private val RETRY_CODES = setOf(401, 403, 404, 410, 429, 500, 502, 503, 504)
     }

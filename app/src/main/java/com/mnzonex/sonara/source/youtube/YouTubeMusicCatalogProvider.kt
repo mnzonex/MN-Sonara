@@ -93,6 +93,9 @@ class YouTubeMusicCatalogProvider(
 
     suspend fun lyrics(lyricsBrowseId: String) = music.lyrics(lyricsBrowseId)
 
+    suspend fun related(relatedBrowseId: String): List<Shelf> =
+        music.related(relatedBrowseId)
+
     fun mapSong(song: Song): Track = song.toTrack()
 
     fun toTracks(songs: List<Song>): List<Track> = songs.map(::mapSong)
@@ -102,7 +105,7 @@ class YouTubeMusicCatalogProvider(
         shelves.forEach { shelf -> shelf.items.filterIsInstanceTo(this) }
     }
 
-    private fun Song.toTrack() = Track(
+    private fun Song.toTrack(): Track = Track(
         id = "$PROVIDER_ID:$id",
         title = title.ifBlank { "Unknown title" },
         artist = artistLine.ifBlank { "Unknown artist" },
