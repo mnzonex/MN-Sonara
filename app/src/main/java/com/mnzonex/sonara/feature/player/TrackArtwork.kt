@@ -127,7 +127,8 @@ fun TrackArtwork(
     sourceUri: String?,
     modifier: Modifier = Modifier,
     description: String = "Album artwork",
-    shape: Shape = MaterialTheme.shapes.medium
+    shape: Shape = MaterialTheme.shapes.medium,
+    contentScale: ContentScale = ContentScale.Crop
 ) {
     val context = LocalContext.current
     val isRemoteArtwork = artworkUri?.startsWith("https://", true) == true ||
@@ -149,7 +150,7 @@ fun TrackArtwork(
             model = request,
             contentDescription = description,
             modifier = modifier.clip(shape),
-            contentScale = ContentScale.Crop,
+            contentScale = contentScale,
             placeholder = placeholder,
             error = placeholder
         )
@@ -170,7 +171,7 @@ fun TrackArtwork(
             bitmap = bitmap,
             contentDescription = description,
             modifier = modifier.clip(shape),
-            contentScale = ContentScale.Crop
+            contentScale = contentScale
         )
     } else {
         MusicArtworkPlaceholder(
@@ -249,7 +250,7 @@ private fun decodeEmbeddedArtwork(context: Context, sourceUri: String): ImageBit
 private fun bitmapOptions(width: Int, height: Int): BitmapFactory.Options {
     val longestSide = max(width, height)
     var sampleSize = 1
-    while (longestSide / sampleSize > 720 && sampleSize < 16) sampleSize *= 2
+    while (longestSide / sampleSize > 576 && sampleSize < 16) sampleSize *= 2
     return BitmapFactory.Options().apply {
         inSampleSize = sampleSize
         inPreferredConfig = android.graphics.Bitmap.Config.RGB_565

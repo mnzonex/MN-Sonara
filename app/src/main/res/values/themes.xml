@@ -2,10 +2,11 @@
 <resources>
     <style name="Theme.Sonara" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#D8C8F2</item>
+        <item name="android:colorAccent">#D3B4FF</item>
         <item name="android:statusBarColor">#101014</item>
         <item name="android:navigationBarColor">#101014</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">@drawable/sonara_launch_background</item>
     </style>
 </resources>

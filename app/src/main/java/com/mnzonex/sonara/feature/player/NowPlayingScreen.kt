@@ -56,6 +56,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.designsystem.theme.AuroraBackdrop
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
@@ -137,6 +141,9 @@ fun NowPlayingScreen(
     var panelExpanded by remember(playback.currentTrackId) { mutableStateOf(false) }
     BackHandler(onBack = { if (panelExpanded) panelExpanded = false else onDismiss() })
     var nextSongs by remember(videoId) { mutableStateOf<List<Song>>(emptyList()) }
+    var nextPageLoaded by remember(videoId) { mutableStateOf(false) }
+    var lyricsLoaded by remember(videoId) { mutableStateOf(false) }
+    var relatedLoaded by remember(videoId) { mutableStateOf(false) }
     var lyricsBrowseId by remember(videoId) { mutableStateOf<String?>(null) }
     var relatedBrowseId by remember(videoId) { mutableStateOf<String?>(null) }
     var relatedSongs by remember(videoId) { mutableStateOf<List<Song>>(emptyList()) }
@@ -152,7 +159,11 @@ fun NowPlayingScreen(
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var playlistNameDraft by remember { mutableStateOf("") }
 
-    LaunchedEffect(videoId, youtubeMusicProvider) {
+    LaunchedEffect(videoId, youtubeMusicProvider, panelExpanded) {
+        if (videoId == null || !panelExpanded || nextPageLoaded) {
+            queueLoading = false
+            return@LaunchedEffect
+        }
         nextSongs = emptyList()
         relatedSongs = emptyList()
         lyricsText = null
@@ -162,16 +173,11 @@ fun NowPlayingScreen(
         queueError = null
         lyricsError = null
         relatedError = null
-        if (videoId == null) {
-            queueLoading = false
-            lyricsLoading = false
-            relatedLoading = false
-            return@LaunchedEffect
-        }
 
         queueLoading = true
         try {
             val nextPage = youtubeMusicProvider.next(videoId)
+            nextPageLoaded = true
             nextSongs = nextPage.songs
                 .filterNot { it.id == videoId }
                 .distinctBy { it.id }
@@ -191,11 +197,11 @@ fun NowPlayingScreen(
         }
     }
 
-    LaunchedEffect(videoId, lyricsBrowseId, youtubeMusicProvider) {
-        lyricsText = null
-        lyricsSource = null
+    LaunchedEffect(videoId, lyricsBrowseId, youtubeMusicProvider, selectedPanel, panelExpanded) {
         val browseId = lyricsBrowseId
-        if (videoId == null || browseId == null) {
+        if (videoId == null || browseId == null || lyricsLoaded ||
+            selectedPanel != PlayerPanel.LYRICS || !panelExpanded
+        ) {
             lyricsLoading = false
             return@LaunchedEffect
         }
@@ -203,6 +209,7 @@ fun NowPlayingScreen(
         lyricsError = null
         try {
             val lyrics = youtubeMusicProvider.lyrics(browseId)
+            lyricsLoaded = true
             lyricsText = lyrics?.first
             lyricsSource = lyrics?.second
             if (lyricsText.isNullOrBlank()) {
@@ -217,17 +224,20 @@ fun NowPlayingScreen(
         }
     }
 
-    LaunchedEffect(videoId, relatedBrowseId, youtubeMusicProvider) {
-        relatedSongs = emptyList()
+    LaunchedEffect(videoId, relatedBrowseId, youtubeMusicProvider, selectedPanel, panelExpanded) {
         val browseId = relatedBrowseId
-        if (videoId == null || browseId == null) {
+        if (videoId == null || browseId == null || relatedLoaded ||
+            selectedPanel != PlayerPanel.RELATED || !panelExpanded
+        ) {
             relatedLoading = false
             return@LaunchedEffect
         }
         relatedLoading = true
         relatedError = null
         try {
-            relatedSongs = youtubeMusicProvider.related(browseId)
+            val related = youtubeMusicProvider.related(browseId)
+            relatedLoaded = true
+            relatedSongs = related
                 .flatMap { it.items }
                 .filterIsInstance<Song>()
                 .filterNot { it.id == videoId }
@@ -255,7 +265,16 @@ fun NowPlayingScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Spacer(Modifier.size(44.dp))
+                    Box(
+                        modifier = Modifier.size(44.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.sonara_brandmark),
+                            contentDescription = "Sonara",
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                     Column(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -345,7 +364,8 @@ fun NowPlayingScreen(
                                 .padding(horizontal = 7.dp)
                                 .clip(RoundedCornerShape(28.dp))
                                 .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(28.dp)),
-                            shape = RoundedCornerShape(28.dp)
+                            shape = RoundedCornerShape(28.dp),
+                            contentScale = ContentScale.Fit
                         )
                         Spacer(Modifier.height(22.dp))
                         Text(

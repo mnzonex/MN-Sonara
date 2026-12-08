@@ -1,6 +1,7 @@
 ﻿package com.mnzonex.sonara.feature.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
 import com.mnzonex.sonara.core.designsystem.theme.GlassIconButton
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
+import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.designsystem.theme.GlassSectionTitle
 import com.mnzonex.sonara.feature.player.TrackArtwork
 import com.mnzonex.sonara.source.youtube.model.AlbumItem
@@ -93,21 +96,32 @@ fun YouTubeMusicHomeTab(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "sonara",
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.9).sp
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.sonara_brandmark),
+                        contentDescription = "Sonara",
+                        modifier = Modifier.size(38.dp)
                     )
-                    Text(
-                        text = "YOUR WORLD. YOUR SOUND.",
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.65.sp
-                    )
+                    Column {
+                        Text(
+                            text = "sonara",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.9).sp
+                        )
+                        Text(
+                            text = "YOUR WORLD. YOUR SOUND.",
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.65.sp
+                        )
+                    }
                 }
                 GlassIconButton(
                     onClick = { onSearch("") },
