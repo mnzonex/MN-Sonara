@@ -1,7 +1,7 @@
 ﻿package com.mnzonex.sonara.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertDoesNotExist
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -76,7 +76,7 @@ class HomeScreenSmokeTest {
         activityRule.onNodeWithText("MN Sonara").performClick()
         activityRule.onNodeWithText("Developer").assertIsDisplayed()
         activityRule.onNodeWithText("App version").assertIsDisplayed()
-        activityRule.onNodeWithText("Open-source & licences").assertDoesNotExist()
+        assertTrue(activityRule.onAllNodesWithText("Open-source & licences").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
