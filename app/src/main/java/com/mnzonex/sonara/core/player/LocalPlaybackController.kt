@@ -42,6 +42,8 @@ import java.util.concurrent.Executor
 @SuppressLint("UnsafeOptInUsageError")
 class LocalPlaybackController(context: Context) : PlaybackController {
     private val appContext = context.applicationContext
+    private val isDebuggable =
+        appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
     private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainExecutor = Executor { command ->
@@ -56,6 +58,10 @@ class LocalPlaybackController(context: Context) : PlaybackController {
     private var attachedController: MediaController? = null
     private var playerListener: Player.Listener? = null
     private var progressJob: Job? = null
+    private var cachedQueueTrackIds: List<String> = emptyList()
+    private var cachedQueueSize = -1
+    private var queueSnapshotInvalidated = true
+    private var lastLoggedTrackId: String? = null
     @Volatile private var playbackErrorHandler: ((Throwable) -> Unit)? = null
     @Volatile private var requestGeneration = 0L
     @Volatile private var desiredPlayWhenReady = false
@@ -280,7 +286,7 @@ class LocalPlaybackController(context: Context) : PlaybackController {
                 .setUri(uri)
                 .setMediaMetadata(metadata)
                 .build().also {
-                    if (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                    if (isDebuggable) {
                         android.util.Log.d(
                             "SonaraArtwork",
                             "queue track=${track.id} title=${track.title} artwork=${track.artworkUri}"
@@ -302,9 +308,10 @@ class LocalPlaybackController(context: Context) : PlaybackController {
             playerListener?.let(oldController::removeListener)
         }
 
+        queueSnapshotInvalidated = true
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                syncPlaybackState(player)
+                syncPlaybackState(player, events)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -338,17 +345,29 @@ class LocalPlaybackController(context: Context) : PlaybackController {
         syncPlaybackState(controller)
     }
 
-    private fun syncPlaybackState(player: Player) {
+    private fun syncPlaybackState(player: Player, events: Player.Events? = null) {
+        val queueChanged = queueSnapshotInvalidated ||
+            cachedQueueSize != player.mediaItemCount ||
+            events?.contains(Player.EVENT_TIMELINE_CHANGED) == true
+        if (queueChanged) {
+            cachedQueueTrackIds = (0 until player.mediaItemCount).map { index ->
+                player.getMediaItemAt(index).mediaId
+            }
+            cachedQueueSize = player.mediaItemCount
+            queueSnapshotInvalidated = false
+        }
+
         val mediaItem = player.currentMediaItem
         // Session metadata may briefly retain the previous item's artwork during a transition.
         // The current MediaItem is the authoritative source for title/artist/album/cover.
         val metadata = mediaItem?.mediaMetadata ?: player.mediaMetadata
         val newTrackId = mediaItem?.mediaId?.takeIf(String::isNotBlank)
-        if (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+        if (isDebuggable && newTrackId != lastLoggedTrackId) {
             android.util.Log.d(
                 "SonaraArtwork",
                 "current id=$newTrackId itemArt=${mediaItem?.mediaMetadata?.artworkUri} playerArt=${player.mediaMetadata.artworkUri} title=${mediaItem?.mediaMetadata?.title}"
             )
+            lastLoggedTrackId = newTrackId
         }
         val duration = player.duration
             .takeIf { it != C.TIME_UNSET && it >= 0L }
@@ -371,9 +390,7 @@ class LocalPlaybackController(context: Context) : PlaybackController {
                 durationMs = duration,
                 currentIndex = player.currentMediaItemIndex,
                 queueSize = player.mediaItemCount,
-                queueTrackIds = (0 until player.mediaItemCount).map { index ->
-                    player.getMediaItemAt(index).mediaId
-                },
+                queueTrackIds = cachedQueueTrackIds,
                 errorMessage = if (player.isPlaying || player.playbackState == Player.STATE_BUFFERING) {
                     null
                 } else {
@@ -503,6 +520,10 @@ class LocalPlaybackController(context: Context) : PlaybackController {
         }
         attachedController = null
         playerListener = null
+        cachedQueueTrackIds = emptyList()
+        cachedQueueSize = -1
+        queueSnapshotInvalidated = true
+        lastLoggedTrackId = null
         playbackErrorHandler = null
 
         controllerFuture?.let(MediaController::releaseFuture)

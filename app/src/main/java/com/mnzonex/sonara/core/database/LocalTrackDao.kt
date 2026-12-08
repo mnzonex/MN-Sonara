@@ -37,6 +37,9 @@ abstract class LocalTrackDao {
     @Query("DELETE FROM local_tracks")
     abstract suspend fun deleteAll()
 
+    @Query("DELETE FROM local_tracks WHERE mediaStoreId IN (:trackIds)")
+    abstract suspend fun deleteByMediaStoreIds(trackIds: List<String>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertAll(tracks: List<LocalTrackEntity>)
 
@@ -117,10 +120,20 @@ abstract class LocalTrackDao {
 
     @Transaction
     open suspend fun replaceAll(tracks: List<LocalTrackEntity>) {
-        val previous = getAllSnapshot().associateBy(LocalTrackEntity::mediaStoreId)
-        val merged = tracks.map { scanned ->
+        if (tracks.isEmpty()) {
+            deleteAll()
+            return
+        }
+
+        val previousRows = getAllSnapshot()
+        val previous = previousRows.associateBy(LocalTrackEntity::mediaStoreId)
+        val scannedIds = HashSet<String>(tracks.size)
+        val changedRows = ArrayList<LocalTrackEntity>()
+
+        tracks.forEach { scanned ->
+            scannedIds += scanned.mediaStoreId
             val saved = previous[scanned.mediaStoreId]
-            if (saved == null) {
+            val merged = if (saved == null) {
                 scanned
             } else {
                 scanned.copy(
@@ -130,9 +143,27 @@ abstract class LocalTrackDao {
                     genre = scanned.genre ?: saved.genre
                 )
             }
+
+            // A foreground MediaStore refresh often returns identical metadata. Avoid replacing
+            // those rows so Room does not invalidate every library observer on every scan.
+            if (merged != saved) changedRows += merged
         }
-        deleteAll()
-        if (merged.isNotEmpty()) insertAll(merged)
+
+        if (changedRows.isNotEmpty()) insertAll(changedRows)
+
+        // Stay below SQLite's bind-parameter limit on devices with large music libraries,
+        // without materializing a second list containing every removed ID.
+        val removedIds = previousRows.asSequence()
+            .map(LocalTrackEntity::mediaStoreId)
+            .filterNot(scannedIds::contains)
+            .chunked(MAX_DELETE_BATCH_SIZE)
+        for (batch in removedIds) {
+            deleteByMediaStoreIds(batch)
+        }
+    }
+
+    private companion object {
+        const val MAX_DELETE_BATCH_SIZE = 500
     }
 
     @Transaction

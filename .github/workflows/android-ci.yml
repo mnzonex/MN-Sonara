@@ -60,13 +60,13 @@ jobs:
           gradle-version: '9.3.1'
 
       - name: Run unit tests
-        run: gradle :app:testDebugUnitTest
+        run: gradle :app:testPerfUnitTest
 
       - name: Run Android lint
         run: gradle :app:lintDebug
 
       - name: Compile instrumentation smoke test
-        run: gradle :app:compileDebugAndroidTestKotlin
+        run: gradle :app:compilePerfAndroidTestKotlin
 
       - name: Build debug APK
         run: gradle :app:assembleDebug

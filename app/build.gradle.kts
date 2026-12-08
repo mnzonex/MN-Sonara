@@ -46,6 +46,13 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
+        // Keep low-end instrumentation runs side-by-side with the installed debug app.
+        create("perf") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".perf"
+            versionNameSuffix = "-perf"
+            matchingFallbacks += listOf("debug")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -68,6 +75,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // Run instrumentation tests against the isolated .perf package on physical devices.
+    testBuildType = "perf"
 
     testOptions {
         animationsDisabled = true

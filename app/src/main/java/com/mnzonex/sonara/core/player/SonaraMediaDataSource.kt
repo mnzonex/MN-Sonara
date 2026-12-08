@@ -26,33 +26,38 @@ import okhttp3.OkHttpClient
 class SonaraMediaDataSourceFactory(
     context: Context,
     httpClient: OkHttpClient,
-    private val cache: Cache,
+    private val cacheProvider: () -> Cache,
     private val resolver: StreamResolver
 ) : DataSource.Factory {
 
     private val localFactory = DefaultDataSource.Factory(context)
-    private val remoteFactory = CacheDataSource.Factory()
-        .setCache(cache)
-        .setUpstreamDataSourceFactory(
-            ChunkedDataSourceFactory(
-                OkHttpDataSource.Factory(httpClient)
-                    .setUserAgent(NewPipeDownloader.USER_AGENT)
+    // Do not open the disk cache for local-only listening or during MediaSessionService startup.
+    // The first remote source is created on Media3's playback/load path, not the UI thread.
+    private val cache: Cache by lazy(LazyThreadSafetyMode.SYNCHRONIZED, cacheProvider)
+    private val remoteFactory: CacheDataSource.Factory by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(
+                ChunkedDataSourceFactory(
+                    OkHttpDataSource.Factory(httpClient)
+                        .setUserAgent(NewPipeDownloader.USER_AGENT)
+                )
             )
-        )
-        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
 
     override fun createDataSource(): DataSource =
         RoutingDataSource(
             localFactory.createDataSource(),
-            remoteFactory,
-            cache,
+            { remoteFactory },
+            { cache },
             resolver
         )
 
     private class RoutingDataSource(
         private val local: DataSource,
-        private val remoteFactory: CacheDataSource.Factory,
-        private val cache: Cache,
+        private val remoteFactoryProvider: () -> CacheDataSource.Factory,
+        private val cacheProvider: () -> Cache,
         private val resolver: StreamResolver
     ) : DataSource {
 
@@ -77,6 +82,7 @@ class SonaraMediaDataSourceFactory(
         }
 
         private fun openFromCompleteCache(original: DataSpec, videoId: String): Long? {
+            val cache = cacheProvider()
             val prefix = "$CACHE_PREFIX$videoId:"
             val keys = cache.keys
                 .filter { it.startsWith(prefix) }
@@ -181,7 +187,7 @@ class SonaraMediaDataSourceFactory(
             }
 
         private fun newRemoteSource(): DataSource =
-            remoteFactory.createDataSource().also { source ->
+            remoteFactoryProvider().createDataSource().also { source ->
                 transferListeners.forEach(source::addTransferListener)
             }
 

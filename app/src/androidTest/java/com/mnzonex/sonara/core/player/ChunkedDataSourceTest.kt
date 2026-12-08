@@ -20,13 +20,15 @@ import org.junit.runner.RunWith
 private class FakeRangeDataSource(
     private val bytes: ByteArray,
     private val dropAfterBytes: Long = -1L,
-    private val ignoreRange: Boolean = false
+    private val ignoreRange: Boolean = false,
+    private val prematureEofAfterBytes: Long = -1L
 ) : DataSource {
     val requests = mutableListOf<Pair<Long, Long>>()
     private var position = 0L
     private var remaining = 0L
     private var sent = 0L
     private var dropped = false
+    private var prematureEofDelivered = false
     private var currentSpec: DataSpec? = null
     private var responseHeaders: Map<String, List<String>> = emptyMap()
 
@@ -52,6 +54,12 @@ private class FakeRangeDataSource(
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (remaining <= 0L) return C.RESULT_END_OF_INPUT
+        if (!prematureEofDelivered && prematureEofAfterBytes >= 0L &&
+            sent >= prematureEofAfterBytes
+        ) {
+            prematureEofDelivered = true
+            return C.RESULT_END_OF_INPUT
+        }
         if (!dropped && dropAfterBytes >= 0L && sent >= dropAfterBytes) {
             dropped = true
             throw IOException("simulated mobile network drop")
@@ -62,7 +70,12 @@ private class FakeRangeDataSource(
         } else {
             Long.MAX_VALUE
         }
-        val count = minOf(length.toLong(), remaining, 7_000L, untilDrop).toInt()
+        val untilPrematureEof = if (!prematureEofDelivered && prematureEofAfterBytes >= 0L) {
+            (prematureEofAfterBytes - sent).coerceAtLeast(1L)
+        } else {
+            Long.MAX_VALUE
+        }
+        val count = minOf(length.toLong(), remaining, 7_000L, untilDrop, untilPrematureEof).toInt()
         System.arraycopy(bytes, position.toInt(), buffer, offset, count)
         position += count
         remaining -= count
@@ -127,6 +140,20 @@ class ChunkedDataSourceTest {
             upstream.requests[1].first + 151_424L,
             upstream.requests[2].first
         )
+    }
+
+    @Test
+    fun resumesTheSameRangeWhenTheServerEndsItPrematurely() {
+        val upstream = FakeRangeDataSource(bytes, prematureEofAfterBytes = 600_000L)
+        val actual = readAll(ChunkedDataSource(upstream), youtubeUri())
+
+        assertArrayEquals(bytes, actual)
+        assertEquals(
+            "The incomplete range should be reopened from the first unread byte.",
+            600_000L,
+            upstream.requests[1].first
+        )
+        assertEquals(3, upstream.requests.size)
     }
 
     @Test

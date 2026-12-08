@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
@@ -20,7 +21,7 @@ import java.io.File
 class SonaraPlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
-    private var audioCache: SimpleCache? = null
+    @Volatile private var audioCache: SimpleCache? = null
 
     private val fadeHandler = Handler(Looper.getMainLooper())
     private var fadeRunnable: Runnable? = null
@@ -30,21 +31,23 @@ class SonaraPlaybackService : MediaSessionService() {
         super.onCreate()
 
         val module = (application as SonaraApplication).container.youtubeMusicModule
-        val cache = SimpleCache(
-            File(cacheDir, "sonara-audio"),
-            LeastRecentlyUsedCacheEvictor(MAX_AUDIO_CACHE_BYTES),
-            StandaloneDatabaseProvider(this)
-        )
-        audioCache = cache
 
         val dataSourceFactory = SonaraMediaDataSourceFactory(
             context = this,
             httpClient = module.streamingHttpClient,
-            cache = cache,
+            cacheProvider = ::getOrCreateAudioCache,
             resolver = module.streamResolver
         )
 
+        val audioLoadControl = DefaultLoadControl.Builder()
+            // This is an audio-only player. A 4 MiB target comfortably covers the default
+            // 50-second buffer window for common music bitrates without the larger generic
+            // audio target on memory-constrained devices.
+            .setTargetBufferBytes(TARGET_AUDIO_BUFFER_BYTES)
+            .build()
+
         val exoPlayer = ExoPlayer.Builder(this)
+            .setLoadControl(audioLoadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply {
@@ -56,6 +59,20 @@ class SonaraPlaybackService : MediaSessionService() {
         installTrackFadeIn(exoPlayer)
         player = exoPlayer
         mediaSession = MediaSession.Builder(this, exoPlayer).build()
+    }
+
+    /**
+     * The disk cache is initialized only for the first YouTube Music request. SimpleCache scans
+     * its index on construction, so doing this from onCreate() would block service/UI startup
+     * even for people who only play local files.
+     */
+    @Synchronized
+    private fun getOrCreateAudioCache(): SimpleCache {
+        return audioCache ?: SimpleCache(
+            File(cacheDir, "sonara-audio"),
+            LeastRecentlyUsedCacheEvictor(MAX_AUDIO_CACHE_BYTES),
+            StandaloneDatabaseProvider(this)
+        ).also { audioCache = it }
     }
 
     private fun installTrackFadeIn(exoPlayer: ExoPlayer) {
@@ -140,6 +157,7 @@ class SonaraPlaybackService : MediaSessionService() {
 
     private companion object {
         const val MAX_AUDIO_CACHE_BYTES = 128L * 1024L * 1024L
+        const val TARGET_AUDIO_BUFFER_BYTES = 4 * 1024 * 1024
         const val TRACK_FADE_DURATION_MS = 650L
         const val FADE_FRAME_INTERVAL_MS = 16L
     }

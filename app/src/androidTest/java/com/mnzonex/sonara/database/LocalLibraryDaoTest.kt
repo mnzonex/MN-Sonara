@@ -120,6 +120,34 @@ class LocalLibraryDaoTest {
         assertTrue(dao.observePlaylistTracks("playlist-1").first().isEmpty())
     }
 
+    @Test
+    fun rescanAddsChangedAndRemovedTracksIncrementally() = runBlocking {
+        val dao = database.localTrackDao()
+        val kept = sampleTrack(id = "keep", title = "Original")
+        val removed = sampleTrack(id = "remove", title = "No longer on device")
+        val added = sampleTrack(id = "added", title = "New song")
+
+        dao.replaceAll(listOf(kept, removed))
+        dao.updateFavorite("keep", true)
+        dao.replaceAll(listOf(kept.copy(title = "Updated title"), added))
+
+        val current = dao.getAllSnapshot().associateBy { it.mediaStoreId }
+        assertEquals(setOf("keep", "added"), current.keys)
+        assertEquals("Updated title", current.getValue("keep").title)
+        assertTrue(current.getValue("keep").isFavorite)
+        assertEquals("New song", current.getValue("added").title)
+    }
+
+    @Test
+    fun emptyRescanClearsTheLocalLibrary() = runBlocking {
+        val dao = database.localTrackDao()
+        dao.replaceAll(listOf(sampleTrack(id = "keep", title = "Song")))
+
+        dao.replaceAll(emptyList())
+
+        assertTrue(dao.getAllSnapshot().isEmpty())
+    }
+
     private fun sampleTrack(
         id: String,
         title: String,
