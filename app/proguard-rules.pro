@@ -7,3 +7,7 @@
 -dontwarn java.beans.IntrospectionException
 -dontwarn java.beans.Introspector
 -dontwarn java.beans.PropertyDescriptor
+# Error Prone annotation metadata references javax.lang.model, which is compile-time only.
+-dontwarn javax.lang.model.element.Modifier
+# AndroidX instrumentation is loaded in the target process and calls this Kotlin helper.
+-keep class kotlin.LazyKt { *; }

@@ -46,12 +46,23 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
-        // Keep low-end instrumentation runs side-by-side with the installed debug app.
+        // Release-optimized, profileable build for real-device performance testing.
+        // It deliberately shares the debug application ID and signing certificate so
+        // installing it updates the existing app in place without deleting its Room data.
         create("perf") {
-            initWith(getByName("debug"))
-            applicationIdSuffix = ".perf"
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
             versionNameSuffix = "-perf"
-            matchingFallbacks += listOf("debug")
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            testProguardFiles("proguard-rules.pro")
+            matchingFallbacks += listOf("release", "debug")
         }
         release {
             isMinifyEnabled = true
