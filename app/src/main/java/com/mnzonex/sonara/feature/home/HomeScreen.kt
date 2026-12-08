@@ -713,12 +713,7 @@ internal fun TrackRow(
 ) {
     var actionsExpanded by remember(track.id, removeFromPlaylistId) { mutableStateOf(false) }
 
-    GlassPanel(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(19.dp),
-        borderAlpha = 0.13f,
-        elevation = 5.dp
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -822,6 +817,12 @@ internal fun TrackRow(
             }
 
         }
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(start = 72.dp)
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
     }
 }
 
@@ -831,12 +832,7 @@ private fun LibraryCollectionRow(
     onClick: () -> Unit
 ) {
     val sample = collection.tracks.firstOrNull()
-    GlassPanel(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(22.dp),
-        borderAlpha = 0.17f,
-        elevation = 6.dp
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -875,6 +871,12 @@ private fun LibraryCollectionRow(
                 fontWeight = FontWeight.SemiBold
             )
         }
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(start = 72.dp)
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
     }
 }
 
@@ -886,12 +888,7 @@ private fun PlaylistRow(
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember(playlist.id) { mutableStateOf(false) }
-    GlassPanel(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        borderAlpha = 0.17f,
-        elevation = 6.dp
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -956,6 +953,12 @@ private fun PlaylistRow(
                 }
             }
         }
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(start = 60.dp)
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
     }
 }
 

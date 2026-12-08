@@ -21,14 +21,15 @@ The app is local-first. It works without a Sonara account or custom media-storag
 
 ## Home and discovery
 
-- Opens to YouTube Music home shelves and Explore categories, with artwork thumbnails.
+- Opens to a minimal black/charcoal Home feed with compact artwork shelves, slim mood filters and cached thumbnails. Missing upstream artwork uses a neutral placeholder.
 - Provides live search suggestions as the user types, recent searches, and prefetched full results.
 - Supports Songs, Albums, Artists, Playlists and Videos filters.
 - Opens album, artist and playlist pages, including Play Album and Play Playlist queue actions.
 - Selecting a YouTube Music song starts it in Sonara's own player. It does not send the user to the YouTube Music app.
-- Search remains inside the main app shell so the Home, Library, Playlists and Settings navigation stays available; Back from the search root returns to Home.
+- Search remains inside the main app shell; the bottom navigation hides while the keyboard is visible and returns when Search closes. Library, Search and Playlist lists use lightweight rows and separators; Settings uses grouped sections.
 - Lyrics work for local and YouTube Music tracks through automatic multi-provider lookup, with line-synced and word-synced karaoke highlighting where timing is available. Users can choose a source, refresh lyrics, adjust synchronization, and tap a line to seek. Results and offsets are cached locally in Room.
 - The full player includes Up Next, Related, synchronized lyrics, and save-to-playlist actions. Artwork and audio preparation remain independent of the lyrics network lookup.
+- Remote artwork uses Coil memory and disk caches (96 MiB disk budget, crossfade disabled); local embedded covers use sampled 768 px decoding and a bounded in-memory cache.
 
 ## Local music library
 
@@ -70,7 +71,7 @@ The YouTube Music integration relies on undocumented web endpoints and third-par
 2. **One playback engine** — local and YouTube Music tracks use the same ExoPlayer and MediaSession.
 3. **Local-first** — no mandatory account, cloud database, analytics SDK or media-upload server.
 4. **Replaceable integrations** — catalogue and playable-media access remain separate behind provider boundaries.
-5. **Small and efficient** — bounded stream cache, connection pooling, request cancellation and lazy artwork loading.
+5. **Small and efficient** — bounded stream cache, a 7-second catalogue request deadline, Coil memory/disk artwork caches, sampled local covers and flat UI surfaces with minimal transitions.
 6. **Accessible UI** — readable typography, useful loading/error/empty states and explicit playback controls.
 7. **Test each layer** — verify features before expanding provider functionality.
 
@@ -110,13 +111,13 @@ Open the repository root in Android Studio with JDK 17 and Android SDK 36. The c
 On Windows:
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintDebug :app:assembleDebug :app:assembleRelease
+.\gradlew.bat :app:testPerfUnitTest :app:compilePerfAndroidTestKotlin :app:lintDebug :app:assembleDebug :app:assemblePerf :app:assembleRelease
 ```
 
 Run the database migration and UI smoke tests on a connected physical phone:
 
 ```powershell
-.\gradlew.bat :app:connectedDebugAndroidTest
+.\gradlew.bat :app:connectedPerfAndroidTest
 ```
 
 Live YouTube Music discovery and audio streaming require a working internet connection. Also perform a manual device check for search suggestions, album/playlist queue playback, buffering, seeking, Bluetooth/media controls and fallback errors. Unit and instrumentation tests do not replace a real network playback check.

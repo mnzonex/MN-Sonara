@@ -3,6 +3,7 @@
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import java.net.SocketTimeoutException
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
@@ -84,6 +85,7 @@ import com.mnzonex.sonara.source.youtube.model.Shelf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 
 private enum class SonaraTab(
     val label: String,
@@ -132,7 +134,9 @@ fun SonaraAppShell(
                 try {
                     // Publish each successful response immediately. The Home feed can render
                     // as soon as either endpoint returns instead of waiting for the slower one.
-                    val shelves = youtubeMusicProvider.home(pages = 1)
+                    val shelves = withTimeoutOrNull(8_000L) {
+                        youtubeMusicProvider.home(pages = 1)
+                    } ?: throw SocketTimeoutException("Home request timed out")
                     if (shelves.isNotEmpty()) {
                         homeShelves = shelves
                         homeLoading = false
@@ -146,7 +150,9 @@ fun SonaraAppShell(
             }
             val explore = async {
                 try {
-                    val page = youtubeMusicProvider.explore()
+                    val page = withTimeoutOrNull(8_000L) {
+                        youtubeMusicProvider.explore()
+                    } ?: throw SocketTimeoutException("Explore request timed out")
                     explorePage = page
                     if (homeShelves.isEmpty() && page.shelves.isNotEmpty()) homeLoading = false
                     Result.success(page)
@@ -163,7 +169,7 @@ fun SonaraAppShell(
 
         val hasAnyHomeContent = homeShelves.isNotEmpty() || explorePage?.shelves.orEmpty().isNotEmpty()
         homeError = when {
-            !hasAnyHomeContent -> "Check your internet connection and try again."
+            !hasAnyHomeContent -> "Online music could not load. Check your connection, or listen to music already on your device from Library."
             homeResult.isFailure || exploreResult.isFailure -> "Some sections couldn't refresh. Showing your last loaded music."
             else -> null
         }
@@ -182,7 +188,9 @@ fun SonaraAppShell(
         categoryError = null
         categoryShelves = emptyList()
         try {
-            categoryShelves = youtubeMusicProvider.categoryPage(category)
+            categoryShelves = withTimeoutOrNull(10_000L) {
+                youtubeMusicProvider.categoryPage(category)
+            } ?: throw SocketTimeoutException("Category request timed out")
             if (categoryShelves.isEmpty()) categoryError = "Nothing is available in this section right now."
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -263,71 +271,55 @@ fun SonaraAppShell(
         containerColor = Color.Transparent,
         bottomBar = {
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            AnimatedVisibility(
-                visible = !imeVisible,
-                enter = fadeIn(tween(140)) + slideInVertically(tween(180)) { it / 3 },
-                exit = fadeOut(tween(100)) + slideOutVertically(tween(120)) { it / 4 }
-            ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
-            ) {
-                PlaybackMiniPlayerHost(
-                    viewModel = viewModel,
-                    onOpen = { nowPlayingOpen = true },
-                    onTogglePlayback = viewModel::toggleCurrentPlayback
-                )
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding(),
-                    shape = RoundedCornerShape(26.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                    shadowElevation = 7.dp
+            if (!imeVisible) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(7.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(5.dp),
-                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+                    PlaybackMiniPlayerHost(
+                        viewModel = viewModel,
+                        onOpen = { nowPlayingOpen = true },
+                        onTogglePlayback = viewModel::toggleCurrentPlayback
+                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 0.dp
                     ) {
-                        SonaraTab.entries.forEach { tab ->
-                            val selected = selectedTab == tab
-                            val tint = if (selected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
-                            Row(
-                                modifier = Modifier
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.primary
-                                        else Color.Transparent
-                                    )
-                                    .clickable {
-                                        selectedTab = tab
-                                        youtubeExplorerOpen = false
-                                    }
-                                    .animateContentSize()
-                                    .height(48.dp)
-                                    .padding(horizontal = 15.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    modifier = Modifier.size(21.dp),
-                                    tint = tint
-                                )
-                                AnimatedVisibility(
-                                    visible = selected,
-                                    enter = fadeIn(tween(130)),
-                                    exit = fadeOut(tween(90))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 5.dp),
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SonaraTab.entries.forEach { tab ->
+                                val selected = selectedTab == tab
+                                val tint = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            selectedTab = tab
+                                            youtubeExplorerOpen = false
+                                        }
+                                        .padding(vertical = 5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp)
                                 ) {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = tint
+                                    )
                                     Text(
                                         tab.label,
-                                        modifier = Modifier.padding(start = 7.dp),
                                         color = tint,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         maxLines = 1
                                     )
                                 }
@@ -335,7 +327,6 @@ fun SonaraAppShell(
                         }
                     }
                 }
-            }
             }
         }
     ) { padding ->
@@ -378,16 +369,8 @@ fun SonaraAppShell(
                     },
                 )
             } else {
-                AnimatedContent(
-                    targetState = selectedTab,
-                    transitionSpec = {
-                        (fadeIn(tween(150)) + slideInVertically(tween(180)) { it / 18 }) togetherWith
-                            fadeOut(tween(100))
-                    },
-                    label = "sonara-tab-transition"
-                ) { tab ->
-                    tabStateHolder.SaveableStateProvider(tab.name) {
-                        when (tab) {
+                tabStateHolder.SaveableStateProvider(selectedTab.name) {
+                    when (selectedTab) {
                             SonaraTab.HOME -> YouTubeMusicHomeTab(
                                 shelves = if (selectedCategory == null) {
                                     (homeShelves + explorePage?.shelves.orEmpty()).distinctBy { it.title }
@@ -430,29 +413,12 @@ fun SonaraAppShell(
                                 onDarkThemeChange = onDarkThemeChange
                             )
                         }
-                    }
                 }
             }
         }
     }
 
-    AnimatedVisibility(
-        visible = nowPlayingOpen,
-        enter = fadeIn(tween(220)) +
-            slideInVertically(tween(340)) { it / 7 } +
-            scaleIn(
-                initialScale = 0.94f,
-                animationSpec = tween(340),
-                transformOrigin = TransformOrigin(0.5f, 0.94f)
-            ),
-        exit = fadeOut(tween(130)) +
-            slideOutVertically(tween(190)) { it / 6 } +
-            scaleOut(
-                targetScale = 0.97f,
-                animationSpec = tween(190),
-                transformOrigin = TransformOrigin(0.5f, 0.94f)
-            )
-    ) {
+    if (nowPlayingOpen) {
         NowPlayingHost(
             viewModel = viewModel,
             youtubeMusicProvider = youtubeMusicProvider,

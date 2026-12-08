@@ -334,9 +334,9 @@ fun YouTubeMusicExplorer(
 
     GlassPanel(
         modifier = Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(28.dp),
-        tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.56f),
-        borderAlpha = 0.22f,
+        shape = RoundedCornerShape(18.dp),
+        tint = MaterialTheme.colorScheme.surface,
+        borderAlpha = 1f,
         elevation = 0.dp
     ) {
         Column(
@@ -390,7 +390,7 @@ fun YouTubeMusicExplorer(
                         searchError = false
                     },
                     modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
-                    shape = RoundedCornerShape(25.dp),
+                    shape = RoundedCornerShape(14.dp),
                     singleLine = true,
                     placeholder = { Text("Songs, artists, albums and more") },
                     leadingIcon = {
@@ -760,12 +760,7 @@ private fun YouTubeMusicItemRow(
     val song = item as? Song
     var menuExpanded by remember(item.id) { mutableStateOf(false) }
 
-    GlassPanel(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        borderAlpha = 0.12f,
-        elevation = 3.dp
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier.fillMaxWidth()
             .clickable(onClick = onClick)
@@ -868,6 +863,12 @@ private fun YouTubeMusicItemRow(
             )
         }
     }
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(start = 72.dp)
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
     }
 }
 

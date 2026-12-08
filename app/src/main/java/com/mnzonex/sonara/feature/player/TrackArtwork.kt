@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
 import com.mnzonex.sonara.R
 import kotlin.math.max
 
-private val localArtworkCache = object : LruCache<String, ImageBitmap>(12 * 1024) {
+private val localArtworkCache = object : LruCache<String, ImageBitmap>(16 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap): Int =
         ((value.width.toLong() * value.height.toLong() * 4L) / 1024L)
             .toInt()
@@ -59,16 +59,7 @@ fun MusicArtworkPlaceholder(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        colors.surfaceVariant.copy(alpha = 0.98f),
-                        colors.primary.copy(alpha = 0.16f),
-                        colors.tertiary.copy(alpha = 0.10f),
-                        colors.surface.copy(alpha = 0.96f)
-                    )
-                )
-            )
+            .background(colors.surfaceVariant)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center
     ) {
@@ -250,9 +241,9 @@ private fun decodeEmbeddedArtwork(context: Context, sourceUri: String): ImageBit
 private fun bitmapOptions(width: Int, height: Int): BitmapFactory.Options {
     val longestSide = max(width, height)
     var sampleSize = 1
-    while (longestSide / sampleSize > 576 && sampleSize < 16) sampleSize *= 2
+    while (longestSide / sampleSize > 768 && sampleSize < 16) sampleSize *= 2
     return BitmapFactory.Options().apply {
         inSampleSize = sampleSize
-        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
     }
 }

@@ -1,5 +1,6 @@
 ﻿package com.mnzonex.sonara.feature.playlists
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -113,7 +115,7 @@ fun PlaylistsTab(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(14.dp),
                 singleLine = true,
                 placeholder = { Text("Find a playlist") },
                 leadingIcon = {
@@ -309,12 +311,7 @@ private fun PlaylistLine(
     onDelete: () -> Unit
 ) {
     var expanded by remember(playlist.id) { mutableStateOf(false) }
-    GlassPanel(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        borderAlpha = 0.21f,
-        elevation = 7.dp
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -371,5 +368,11 @@ private fun PlaylistLine(
                 }
             }
         }
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxWidth()
+                .padding(start = 66.dp)
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
     }
 }

@@ -6,8 +6,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,10 +18,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,20 +36,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mnzonex.sonara.BuildConfig
-import com.mnzonex.sonara.core.designsystem.theme.GlassChip
-import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.feature.home.HomeViewModel
 
-private enum class SettingsPage {
-    MAIN,
-    ABOUT,
-    OPEN_SOURCE
-}
+private enum class SettingsPage { MAIN, ABOUT }
 
 @Composable
 fun SettingsTab(
@@ -63,264 +62,262 @@ fun SettingsTab(
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
     val hasPermission = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-    val settingsIntent = Intent(
-        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-        Uri.fromParts("package", context.packageName, null)
-    )
+    val settingsIntent = remember(context) {
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null)
+        )
+    }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (page != SettingsPage.MAIN) {
                 TextButton(onClick = { page = SettingsPage.MAIN }) {
                     Text("‹  Settings")
                 }
             }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    when (page) {
-                        SettingsPage.MAIN -> "Settings"
-                        SettingsPage.ABOUT -> "About MN Sonara"
-                        SettingsPage.OPEN_SOURCE -> "Open-source & licences"
-                    },
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.95).sp
-                )
-                Text(
-                    when (page) {
-                        SettingsPage.MAIN -> "A few things to make Sonara yours."
-                        SettingsPage.ABOUT -> "Music for your moment."
-                        SettingsPage.OPEN_SOURCE -> "Third-party components and licences."
-                    },
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.56f),
-                    fontSize = 12.sp
-                )
-            }
+            Text(
+                if (page == SettingsPage.MAIN) "Settings" else "About Sonara",
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.9).sp
+            )
+            Text(
+                if (page == SettingsPage.MAIN) "A calmer way to make Sonara yours."
+                else "Music for your moment.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp
+            )
         }
 
         when (page) {
             SettingsPage.MAIN -> {
-                SettingsGroup(title = "DEVICE LIBRARY") {
-                    SettingsLine(
-                        title = "Music and audio access",
-                        detail = if (hasPermission && state.hasAudioAccess) {
-                            "Allowed | Songs on this device are available"
+                SettingsSection("DEVICE LIBRARY") {
+                    SettingsActionRow(
+                        glyph = "♫",
+                        accent = Color(0xFFBDAAFF),
+                        title = "Music and audio",
+                        description = if (hasPermission && state.hasAudioAccess) {
+                            "${state.tracks.size} songs found on this device"
                         } else if (hasPermission) {
-                            "Allowed | Refresh your library from here"
+                            "Access allowed. Refresh your library."
                         } else {
-                            "Permission needed to show music stored on your phone"
+                            "Allow access to show music stored on your phone"
                         },
-                        trailing = if (hasPermission) "ON" else "OFF"
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { runCatching { context.startActivity(settingsIntent) } },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(18.dp)
-                        ) { Text("Permissions") }
-                        Button(
-                            onClick = viewModel::refreshLibrary,
-                            enabled = hasPermission && !state.isScanning,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(18.dp)
-                        ) { Text(if (state.isScanning) "Updating…" else "Refresh library") }
-                    }
-                }
-
-                SettingsGroup(title = "APPEARANCE") {
-                    SettingsLine(
-                        title = "Dark appearance",
-                        detail = if (darkTheme) "Dark mode is on" else "Light mode is on",
-                        trailing = if (darkTheme) "DARK" else "LIGHT"
+                        trailing = if (hasPermission) "ON" else "OFF",
+                        onClick = { runCatching { context.startActivity(settingsIntent) } }
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        GlassChip(
-                            label = "Dark",
-                            selected = darkTheme,
-                            onClick = { onDarkThemeChange(true) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        GlassChip(
-                            label = "Light",
-                            selected = !darkTheme,
-                            onClick = { onDarkThemeChange(false) },
-                            modifier = Modifier.weight(1f)
-                        )
+                        OutlinedButton(
+                            onClick = { runCatching { context.startActivity(settingsIntent) } },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("Permissions") }
+                        Button(
+                            onClick = viewModel::refreshLibrary,
+                            enabled = hasPermission && !state.isScanning,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text(if (state.isScanning) "Updating…" else "Refresh library") }
                     }
                 }
 
-                SettingsGroup(title = "ABOUT") {
-                    SettingsActionLine(
+                SettingsSection("APPEARANCE") {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            "Theme",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Choose how Sonara looks on this device",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        ThemeChoice("Dark", selected = darkTheme, modifier = Modifier.weight(1f)) {
+                            onDarkThemeChange(true)
+                        }
+                        ThemeChoice("Light", selected = !darkTheme, modifier = Modifier.weight(1f)) {
+                            onDarkThemeChange(false)
+                        }
+                    }
+                }
+
+                SettingsSection("ABOUT") {
+                    SettingsActionRow(
+                        glyph = "S",
+                        accent = Color(0xFFBDAAFF),
                         title = "MN Sonara",
-                        detail = "Version ${BuildConfig.VERSION_NAME} | Built by MN ZONEX Dev",
+                        description = "Version ${BuildConfig.VERSION_NAME} · MN ZONEX Dev",
+                        trailing = "›",
                         onClick = { page = SettingsPage.ABOUT }
-                    )
-                    SettingsActionLine(
-                        title = "Open-source & licences",
-                        detail = "How third-party open-source components are used",
-                        onClick = { page = SettingsPage.OPEN_SOURCE }
                     )
                 }
 
                 Text(
-                    "Local music remains on your device. Online streams need an internet connection.",
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.48f),
+                    "Your local music stays on your device. Online music needs an internet connection.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
             }
 
             SettingsPage.ABOUT -> {
-                SettingsGroup(title = "THE APP") {
+                SettingsSection("MN SONARA") {
                     Text(
-                        "MN Sonara is a personal music player built around your own music library and music discovery.",
+                        "Your local music library and online music discovery, brought together in one simple player.",
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 14.sp,
-                        lineHeight = 22.sp
-                    )
-                    Text(
-                        "Designed and developed by MN ZONEX Dev.",
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        "Version ${BuildConfig.VERSION_NAME}",
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
-                        fontSize = 11.sp
-                    )
-                }
-                SettingsGroup(title = "COPYRIGHT") {
-                    Text(
-                        "© 2026 MN ZONEX Dev · MN Sonara. Third-party components retain their own copyrights and licence terms.",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 13.sp,
                         lineHeight = 21.sp
                     )
-                }
-            }
-
-            SettingsPage.OPEN_SOURCE -> {
-                SettingsGroup(title = "THIRD-PARTY SOFTWARE") {
-                    Text(
-                        "YouTube Music catalogue and stream integration adapt open-source work from Hidara and NewPipe Extractor. Synchronized lyrics parsing and provider adapters also adapt Hidara modules. All upstream licences and attributions are retained in the source repository.",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 13.sp,
-                        lineHeight = 21.sp
+                    SectionDivider()
+                    SettingsActionRow(
+                        glyph = "S",
+                        accent = Color(0xFFBDAAFF),
+                        title = "Developer",
+                        description = "MN ZONEX Dev",
+                        trailing = " "
                     )
-                    Text(
-                        "The project repository includes the applicable licence text and a third-party notices file identifying the upstream projects and the areas used.",
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        fontSize = 12.sp,
-                        lineHeight = 20.sp
-                    )
-                    Text(
-                        "Review LICENSE and THIRD_PARTY_NOTICES.md in the source repository before redistributing modified source or binaries.",
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        fontSize = 12.sp,
-                        lineHeight = 20.sp
-                    )
-                }
-                SettingsGroup(title = "SERVICE NOTE") {
-                    Text(
-                        "YouTube Music is an independently operated service. Sonara is not affiliated with or endorsed by YouTube or Google. Online endpoints and availability can change.",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 12.sp,
-                        lineHeight = 20.sp
+                    SettingsActionRow(
+                        glyph = "v",
+                        accent = Color(0xFF91D8CD),
+                        title = "App version",
+                        description = BuildConfig.VERSION_NAME,
+                        trailing = " "
                     )
                 }
             }
         }
-
         Spacer(Modifier.height(4.dp))
     }
 }
 
 @Composable
-private fun SettingsGroup(
+private fun SettingsSection(
     title: String,
     content: @Composable () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text(
             title,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.4.sp
+            letterSpacing = 1.2.sp
         )
-        GlassPanel(
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(25.dp),
-            borderAlpha = 0.20f,
-            elevation = 7.dp
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 0.dp
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(15.dp),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) { content() }
         }
     }
 }
 
 @Composable
-private fun SettingsLine(
+private fun SettingsActionRow(
+    glyph: String,
+    accent: Color,
     title: String,
-    detail: String,
-    trailing: String
+    description: String,
+    trailing: String,
+    onClick: () -> Unit = {}
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(detail, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f), fontSize = 11.sp, lineHeight = 16.sp)
-        }
-        Text(
-            trailing,
-            color = MaterialTheme.colorScheme.primary,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp
-        )
-    }
-}
-
-@Composable
-private fun SettingsActionLine(
-    title: String,
-    detail: String,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 3.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier.size(38.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(glyph, color = accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 title,
-                modifier = Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Text("›", color = MaterialTheme.colorScheme.primary, fontSize = 21.sp)
+            Text(
+                description,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
         }
-        Text(
-            detail,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
-            fontSize = 11.sp,
-            lineHeight = 16.sp
-        )
+        if (trailing.isNotBlank()) {
+            Text(
+                trailing,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
+}
+
+@Composable
+private fun ThemeChoice(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        shadowElevation = 0.dp
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionDivider() {
+    Box(
+        Modifier.fillMaxWidth().height(1.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant)
+    )
 }

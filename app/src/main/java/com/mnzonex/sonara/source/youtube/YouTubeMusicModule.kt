@@ -17,10 +17,12 @@ class YouTubeMusicModule(
     locale: Locale = Locale.getDefault()
 ) {
     val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .writeTimeout(4, TimeUnit.SECONDS)
+        // Catalogue lookups must settle before the UI retry/empty state is shown.
+        // Audio streaming uses the separate streamingHttpClient below.
+        .callTimeout(7, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 

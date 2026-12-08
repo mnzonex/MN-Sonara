@@ -43,8 +43,8 @@ Before the performance changes, the installed debug app reported 1,562 accumulat
 
 The current redesign worktree was inspected read-only. These are candidates to measure, not proven causes:
 
-- The lyrics-only interpolation clock now updates every 60 ms rather than 40 ms. Profile word-highlight accuracy and frame cost on the final device before reducing its cadence further.
-- `AuroraBackdrop` now builds size-dependent gradients in `drawWithCache`; `GlassPanel` caches its sheen brush. Repeated panel shadows/borders still need measurement in a Macrobenchmark/Perfetto trace.
+- The lyrics-only interpolation clock now updates every 100 ms; only the lyrics leaves collect this local clock. Word highlighting remains time-based, while the artwork, metadata and shell stay outside its recomposition scope.
+- `AuroraBackdrop` is now a flat opaque background; `GlassPanel` is an opaque surface with a single outline and no backdrop blur, animated sheen or shadow. Repeated list items use simple rows and dividers rather than individual elevated cards.
 - Several Compose flows use `collectAsState()`; use lifecycle-aware collection where appropriate so hidden/background screens do not continue unnecessary work.
 - The full player now collects a progress-free playback snapshot; the 500 ms transport clock is isolated to seek/progress and lyric leaves rather than invalidating the entire player and shell.
 
@@ -59,6 +59,43 @@ Add a Macrobenchmark run on the final merged UI build for cold startup, Home fee
 
 These are implementation-level optimizations. This merge has been build-verified, but it does not yet include a repeatable before/after Macrobenchmark of the final redesigned build.
 
+## Minimal UI and device validation (2026-12-08)
+
+The full app UI was simplified to a near-black/charcoal surface system with crisp white titles, muted secondary text and a restrained lavender accent. Home uses compact square artwork shelves and slim mood chips; Library, Search results and Playlists use flat rows with dividers; Settings uses grouped sections; the player uses a single artwork frame and static controls. Tab switching, player-panel expansion and lyric auto-scroll no longer use large slide/scale/scroll animations.
+
+Image loading uses Coil memory caching (8% of app heap), a 96 MiB persistent artwork disk cache and no crossfade. Local cover decoding is sampled to a maximum 768 px longest edge, with a bounded 16 MiB local artwork LRU. Missing upstream artwork still uses the neutral local placeholder; no placeholder is presented as a real album cover.
+
+YouTube Music catalogue HTTP calls now have a 7-second total call timeout (4-second connect, 6-second read/write bounds). Stream resolution and long audio reads use separate clients and retain their longer/unbounded read policy. The Home/Explore UI also has an 8-second fallback state so it does not remain on skeleton loading indefinitely.
+
+### Unit, UI and lint verification
+
+- `testPerfUnitTest`: 39/39 passed.
+- `connectedPerfAndroidTest` on ZTE Z2466 / Android 15: 20/20 passed, 0 skipped, 0 failed. This includes Home/tab/settings navigation, Search close, Play/Pause state, player transport, local library/database and stream data-source tests.
+- `compilePerfAndroidTestKotlin`, `compilePerfKotlin`, `lintDebug`, `assembleDebug`, `assemblePerf` and `assembleRelease`: successful; `lintDebug` reported 0 errors and 21 warnings.
+- R8 emitted a non-fatal warning for the optional `META-INF/services/javax.script.ScriptEngineFactory` service entry. The release APK still assembled.
+- The repo has no production `signing.properties`. For device comparison only, the unsigned release APK was copied and signed with the local Android debug key. That test-signed APK must not be redistributed as a production release.
+
+### Debug versus minified release (same phone)
+
+Three force-stop/launch measurements were made for each installed build using `adb shell am start -W`:
+
+| Metric | Debug | Minified release test build |
+|---|---:|---:|
+| Cold-start median | 5,829 ms | 878 ms |
+| Process PSS after launch | 97,382 KiB | 45,981 KiB |
+
+The same warm-up and scripted swipe sequence was then applied after `dumpsys gfxinfo reset`. These are one device-side swipe pass per screen, not a Macrobenchmark/Perfetto study:
+
+| Screen | Build | Frames | Janky frames | p50 | p90 | p95 | p99 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Home | Debug | 143 | 24.48% (35) | 23 ms | 48 ms | 85 ms | 500 ms |
+| Home | Release | 196 | 5.61% (11) | 15 ms | 18 ms | 24 ms | 129 ms |
+| Library | Debug | 73 | 12.33% (9) | 20 ms | 34 ms | 93 ms | 1,450 ms |
+| Library | Release | 84 | 4.76% (4) | 14 ms | 17 ms | 18 ms | 31 ms |
+| Settings | Debug | 61 | 6.56% (4) | 18 ms | 21 ms | 23 ms | 32 ms |
+| Settings | Release | 63 | 3.17% (2) | 13 ms | 15 ms | 15 ms | 22 ms |
+
+These results show a substantial debug-build overhead on this device. They do not prove that every device or every interaction is hitch-free: the release Home swipe still had an occasional long frame (p99 129 ms), and more repeated runs plus Macrobenchmark/Perfetto traces remain advisable before making a universal smoothness claim.
 ## Acceptance rule
 
 Do not call the app “lag-free” based on compilation or unit tests. Accept a performance change only after the same repeatable device scenario shows reduced high-percentile frame overrun/jank without playback, scanning, queue, lyrics, or database regressions.

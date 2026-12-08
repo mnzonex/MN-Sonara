@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -388,14 +389,16 @@ fun NowPlayingScreen(
                             },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        val artworkShape = RoundedCornerShape(28.dp)
+                        val artworkShape = RoundedCornerShape(20.dp)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 300.dp)
                                 .aspectRatio(1f)
                                 .padding(horizontal = 7.dp)
-                                .clip(artworkShape),
+                                .clip(artworkShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, artworkShape),
                             contentAlignment = Alignment.Center
                         ) {
                             TrackArtwork(
@@ -405,12 +408,6 @@ fun NowPlayingScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 shape = RoundedCornerShape(0.dp),
                                 contentScale = ContentScale.Fit
-                            )
-                            // One frame, drawn above the artwork. The full image stays centered underneath it.
-                            Box(
-                                Modifier
-                                    .matchParentSize()
-                                    .border(1.dp, Color.White.copy(alpha = 0.24f), artworkShape)
                             )
                         }
                         Spacer(Modifier.height(22.dp))
@@ -460,17 +457,7 @@ fun NowPlayingScreen(
                     onCycleRepeatMode = onCycleRepeatMode
                 )
 
-                AnimatedVisibility(
-                    visible = panelExpanded,
-                    enter = slideInVertically(
-                        animationSpec = tween(220),
-                        initialOffsetY = { height -> height / 2 }
-                    ) + fadeIn(animationSpec = tween(160)),
-                    exit = slideOutVertically(
-                        animationSpec = tween(180),
-                        targetOffsetY = { height -> height / 2 }
-                    ) + fadeOut(animationSpec = tween(120))
-                ) {
+                if (panelExpanded) {
                     GlassPanel(
                         modifier = Modifier.fillMaxWidth().heightIn(
                             max = if (selectedPanel == PlayerPanel.LYRICS) 360.dp else 230.dp
@@ -1208,7 +1195,7 @@ private fun rememberLiveLyricPosition(
 
         val anchorTime = SystemClock.elapsedRealtime()
         while (isActive) {
-            delay(60L)
+            delay(100L)
             positionMs = (anchorPosition + SystemClock.elapsedRealtime() - anchorTime)
                 .coerceAtLeast(0L)
         }
@@ -1452,7 +1439,7 @@ private fun SyncedLyricsList(
 
     LaunchedEffect(trackId, activeIndex) {
         if (activeIndex >= 0) {
-            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+            listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
         }
     }
 
