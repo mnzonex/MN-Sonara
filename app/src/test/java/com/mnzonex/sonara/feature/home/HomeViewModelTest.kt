@@ -2,7 +2,9 @@ package com.mnzonex.sonara.feature.home
 
 import com.mnzonex.sonara.core.player.PlaybackController
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
+import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
+import com.mnzonex.sonara.domain.repository.LocalLibraryRepository
 import com.mnzonex.sonara.domain.repository.LocalMusicRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -139,6 +141,51 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun youtubeMusicTrackStartsSonaraQueueWithoutMediaStoreLookup() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val repository = FakeLocalMusicRepository()
+            val playback = FakePlaybackController()
+            val viewModel = HomeViewModel(repository, playback)
+            runCurrent()
+            val onlineTrack = Track(
+                id = "youtube_music:video123",
+                title = "Online Song",
+                artist = "Online Artist",
+                sourceId = "youtube_music",
+                isLocal = false,
+                playbackUri = "sonara://ytm/video123"
+            )
+
+            viewModel.play(onlineTrack)
+
+            assertEquals(1, playback.queueStartCalls)
+            assertEquals(onlineTrack.id, playback.playbackState.value.currentTrackId)
+            assertEquals(0, repository.scanCalls)
+            assertTrue(playback.playbackState.value.isPlaying)
+        }
+
+    @Test
+    fun externalQueueRejectsItemsWithoutSonaraPlaybackUris() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val playback = FakePlaybackController()
+            val viewModel = HomeViewModel(FakeLocalMusicRepository(), playback)
+            runCurrent()
+            val invalidTrack = Track(
+                id = "youtube_music:invalid",
+                title = "Invalid",
+                artist = "Artist",
+                sourceId = "youtube_music",
+                isLocal = false,
+                playbackUri = "https://music.youtube.com/watch?v=invalid"
+            )
+
+            viewModel.playExternalQueue(listOf(invalidTrack))
+
+            assertEquals(0, playback.queueStartCalls)
+            assertTrue(viewModel.uiState.value.message.orEmpty().contains("could not be added"))
+        }
+
+    @Test
     fun selectedTrackButtonTogglesPlaybackAndOtherTrackStartsNewQueue() =
         runTest(mainDispatcherRule.dispatcher) {
             val first = sampleTrack()
@@ -167,6 +214,51 @@ class HomeViewModelTest {
             assertEquals(2, playback.queueStartCalls)
             assertEquals(second.id, playback.playbackState.value.currentTrackId)
             assertTrue(playback.playbackState.value.isPlaying)
+        }
+
+    @Test
+    fun playbackStartedBeforeMediaStoreScanCompletesIsRecordedWhenTrackAppears() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val track = sampleTrack()
+            val nextTrack = sampleTrack(id = "101", title = "Second Song")
+            val musicRepository = FakeLocalMusicRepository()
+            val libraryRepository = FakeLocalLibraryRepository()
+            val playback = FakePlaybackController()
+            HomeViewModel(musicRepository, playback, libraryRepository)
+            runCurrent()
+
+            playback.emitState(
+                PlaybackSnapshot(
+                    currentTrackId = track.id,
+                    title = track.title,
+                    artist = track.artist,
+                    isPlaying = true
+                )
+            )
+            runCurrent()
+            assertTrue(libraryRepository.recordedTrackIds.isEmpty())
+
+            musicRepository.tracks.value = listOf(track)
+            runCurrent()
+            assertEquals(listOf(track.id), libraryRepository.recordedTrackIds)
+
+            playback.emitState(playback.playbackState.value.copy(isPlaying = false))
+            runCurrent()
+            playback.emitState(playback.playbackState.value.copy(isPlaying = true))
+            runCurrent()
+            assertEquals("Pause/resume must not add a duplicate play", 1, libraryRepository.recordedTrackIds.size)
+
+            musicRepository.tracks.value = listOf(track, nextTrack)
+            playback.emitState(
+                PlaybackSnapshot(
+                    currentTrackId = nextTrack.id,
+                    title = nextTrack.title,
+                    artist = nextTrack.artist,
+                    isPlaying = true
+                )
+            )
+            runCurrent()
+            assertEquals(listOf(track.id, nextTrack.id), libraryRepository.recordedTrackIds)
         }
 
     @Test
@@ -236,6 +328,131 @@ class HomeViewModelTest {
         }
 
     @Test
+    fun autoplayAppendsRelatedTracksOnceTheCurrentSongHasSettled() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val current = youtubeTrack("current")
+            val recommended = listOf(
+                youtubeTrack("related-1"),
+                youtubeTrack("related-2")
+            )
+            val playback = FakePlaybackController()
+            var recommendationsRequested = 0
+            val viewModel = HomeViewModel(
+                localMusicRepository = FakeLocalMusicRepository(),
+                playbackController = playback,
+                loadAutoplayTracks = { videoId ->
+                    assertEquals("current", videoId)
+                    recommendationsRequested += 1
+                    recommended
+                }
+            )
+            runCurrent()
+
+            viewModel.playExternalQueue(listOf(current))
+            playback.emitState(
+                playback.playbackState.value.copy(
+                    positionMs = 8_500L,
+                    isPlaying = true
+                )
+            )
+            runCurrent()
+
+            assertEquals(1, recommendationsRequested)
+            assertEquals(recommended, playback.appendedTracks)
+            assertEquals(
+                listOf(current.id, "youtube_music:related-1", "youtube_music:related-2"),
+                playback.playbackState.value.queueTrackIds
+            )
+
+            playback.emitState(playback.playbackState.value.copy(positionMs = 9_000L))
+            runCurrent()
+            assertEquals("Do not fetch the same song's recommendations repeatedly", 1, recommendationsRequested)
+        }
+
+    @Test
+    fun autoplayRetriesOnceAfterATransientRecommendationFailure() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val current = youtubeTrack("retry-current")
+            val recommended = listOf(youtubeTrack("retry-related"))
+            val playback = FakePlaybackController()
+            var attempts = 0
+            val viewModel = HomeViewModel(
+                localMusicRepository = FakeLocalMusicRepository(),
+                playbackController = playback,
+                loadAutoplayTracks = { videoId ->
+                    assertEquals("retry-current", videoId)
+                    attempts += 1
+                    if (attempts == 1) {
+                        throw java.io.IOException("Temporary network interruption")
+                    }
+                    recommended
+                }
+            )
+            runCurrent()
+
+            viewModel.playExternalQueue(listOf(current))
+            playback.emitState(
+                playback.playbackState.value.copy(
+                    positionMs = 8_500L,
+                    isPlaying = true
+                )
+            )
+            runCurrent()
+
+            assertEquals(1, attempts)
+            advanceTimeBy(1_500L)
+            runCurrent()
+
+            assertEquals(2, attempts)
+            assertEquals(recommended, playback.appendedTracks)
+            assertEquals(
+                listOf(current.id, "youtube_music:retry-related"),
+                playback.playbackState.value.queueTrackIds
+            )
+        }
+
+    @Test
+    fun repeatModeDisablesAutomaticQueueExtension() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val current = youtubeTrack("repeat-current")
+            val playback = FakePlaybackController().apply {
+                initialRepeatMode = 2
+            }
+            var recommendationsRequested = 0
+            val viewModel = HomeViewModel(
+                localMusicRepository = FakeLocalMusicRepository(),
+                playbackController = playback,
+                loadAutoplayTracks = {
+                    recommendationsRequested += 1
+                    listOf(youtubeTrack("should-not-append"))
+                }
+            )
+            runCurrent()
+
+            viewModel.playExternalQueue(listOf(current))
+            playback.emitState(
+                playback.playbackState.value.copy(
+                    positionMs = 10_000L,
+                    isPlaying = true,
+                    repeatMode = 2
+                )
+            )
+            runCurrent()
+
+            assertEquals(0, recommendationsRequested)
+            assertTrue(playback.appendedTracks.isEmpty())
+        }
+
+    private fun youtubeTrack(videoId: String) = Track(
+        id = "youtube_music:$videoId",
+        title = "Song $videoId",
+        artist = "Sonara Test",
+        sourceId = "youtube_music",
+        isLocal = false,
+        playbackUri = "sonara://ytm/$videoId"
+    )
+
+    @Test
     fun playerTransportActionsAreForwardedToPlaybackController() =
         runTest(mainDispatcherRule.dispatcher) {
             val playback = FakePlaybackController()
@@ -292,6 +509,27 @@ class HomeViewModelTest {
         }
     }
 
+    private class FakeLocalLibraryRepository : LocalLibraryRepository {
+        private val tracks = MutableStateFlow(emptyList<Track>())
+        private val playlists = MutableStateFlow(emptyList<MusicPlaylist>())
+        val recordedTrackIds = mutableListOf<String>()
+
+        override fun observeFavorites(): Flow<List<Track>> = tracks
+        override fun observeRecentlyPlayed(limit: Int): Flow<List<Track>> = tracks
+        override fun observeMostPlayed(limit: Int): Flow<List<Track>> = tracks
+        override fun observePlaylists(): Flow<List<MusicPlaylist>> = playlists
+        override fun observePlaylistTracks(playlistId: String): Flow<List<Track>> = tracks
+        override suspend fun setFavorite(trackId: String, favorite: Boolean) = Unit
+        override suspend fun recordLocalPlay(trackId: String, listenedDurationMs: Long) {
+            recordedTrackIds += trackId
+        }
+        override suspend fun createPlaylist(name: String): String = "playlist"
+        override suspend fun renamePlaylist(playlistId: String, name: String) = Unit
+        override suspend fun deletePlaylist(playlistId: String) = Unit
+        override suspend fun addTrackToPlaylist(playlistId: String, track: Track) = Unit
+        override suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) = Unit
+    }
+
     private class FakePlaybackController : PlaybackController {
         private val mutablePlaybackState = MutableStateFlow(PlaybackSnapshot())
         override val playbackState = mutablePlaybackState.asStateFlow()
@@ -306,9 +544,16 @@ class HomeViewModelTest {
             private set
         var previousCalls = 0
             private set
+        var appendedTracks = emptyList<Track>()
+            private set
+        var initialRepeatMode = 0
 
         override fun connect() {
             connectCalls += 1
+        }
+
+        fun emitState(snapshot: PlaybackSnapshot) {
+            mutablePlaybackState.value = snapshot
         }
 
         override fun playQueue(
@@ -332,8 +577,23 @@ class HomeViewModelTest {
                 currentTrackId = selectedTrack.id,
                 title = selectedTrack.title,
                 artist = selectedTrack.artist,
-                isPlaying = true
+                sourceUri = selectedTrack.playbackUri,
+                isPlaying = true,
+                currentIndex = selectedIndex,
+                queueSize = tracks.size,
+                queueTrackIds = tracks.map(Track::id),
+                repeatMode = initialRepeatMode
             )
+        }
+
+        override fun appendToQueue(tracks: List<Track>, onError: (Throwable) -> Unit) {
+            appendedTracks = appendedTracks + tracks
+            mutablePlaybackState.update { snapshot ->
+                snapshot.copy(
+                    queueSize = snapshot.queueSize + tracks.size,
+                    queueTrackIds = snapshot.queueTrackIds + tracks.map(Track::id)
+                )
+            }
         }
 
         override fun togglePlayback() {

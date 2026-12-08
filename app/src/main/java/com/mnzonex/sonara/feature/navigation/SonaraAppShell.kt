@@ -1,0 +1,362 @@
+package com.mnzonex.sonara.feature.navigation
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.mnzonex.sonara.core.player.PlaybackSnapshot
+import com.mnzonex.sonara.domain.model.Track
+import com.mnzonex.sonara.feature.home.HomeViewModel
+import com.mnzonex.sonara.feature.home.LibraryScreen
+import com.mnzonex.sonara.feature.home.MiniPlayer
+import com.mnzonex.sonara.feature.home.YouTubeMusicHomeTab
+import com.mnzonex.sonara.feature.player.NowPlayingScreen
+import com.mnzonex.sonara.feature.playlists.PlaylistsTab
+import com.mnzonex.sonara.feature.search.YouTubeMusicExplorer
+import com.mnzonex.sonara.feature.settings.SettingsTab
+import com.mnzonex.sonara.source.youtube.YouTubeMusicCatalogProvider
+import com.mnzonex.sonara.source.youtube.model.Category
+import com.mnzonex.sonara.source.youtube.model.ExplorePage
+import com.mnzonex.sonara.source.youtube.model.MusicItem
+import com.mnzonex.sonara.source.youtube.model.Shelf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+
+private enum class SonaraTab(
+    val label: String,
+    val symbol: String
+) {
+    HOME("Home", "\u2302"),
+    LIBRARY("Library", "\u266b"),
+    PLAYLISTS("Playlists", "\u2637"),
+    SETTINGS("Settings", "\u2699")
+}
+
+@Composable
+fun SonaraAppShell(
+    viewModel: HomeViewModel,
+    youtubeMusicProvider: YouTubeMusicCatalogProvider,
+    darkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit
+) {
+    var selectedTab by remember { mutableStateOf(SonaraTab.HOME) }
+    var nowPlayingOpen by remember { mutableStateOf(false) }
+    var youtubeExplorerOpen by remember { mutableStateOf(false) }
+    var explorerInitialQuery by remember { mutableStateOf("") }
+    var explorerInitialItem by remember { mutableStateOf<MusicItem?>(null) }
+
+    val playback by viewModel.playbackState.collectAsState()
+    val playlists by viewModel.playlists.collectAsState()
+    val recentlyPlayed by viewModel.recentlyPlayedTracks.collectAsState()
+    val mostPlayed by viewModel.mostPlayedTracks.collectAsState()
+
+    var homeShelves by remember { mutableStateOf<List<Shelf>>(emptyList()) }
+    var explorePage by remember { mutableStateOf<ExplorePage?>(null) }
+    var homeLoading by remember { mutableStateOf(true) }
+    var homeError by remember { mutableStateOf<String?>(null) }
+    var refreshHome by remember { mutableIntStateOf(0) }
+    var selectedCategory by remember { mutableStateOf<Category?>(null) }
+    var categoryShelves by remember { mutableStateOf<List<Shelf>>(emptyList()) }
+    var categoryLoading by remember { mutableStateOf(false) }
+    var categoryError by remember { mutableStateOf<String?>(null) }
+    var refreshCategory by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(youtubeMusicProvider, refreshHome) {
+        homeLoading = true
+        homeError = null
+        val (homeResult, exploreResult) = coroutineScope {
+            val home = async {
+                try {
+                    Result.success(youtubeMusicProvider.home(pages = 2))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            }
+            val explore = async {
+                try {
+                    Result.success(youtubeMusicProvider.explore())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            }
+            home.await() to explore.await()
+        }
+
+        homeShelves = homeResult.getOrDefault(emptyList())
+        explorePage = exploreResult.getOrNull()
+        if (homeShelves.isEmpty() && explorePage?.shelves.orEmpty().isEmpty()) {
+            homeError = "Check your internet connection and try again."
+        } else if (homeResult.isFailure || exploreResult.isFailure) {
+            homeError = "Some sections were unavailable."
+        }
+        homeLoading = false
+    }
+
+    LaunchedEffect(selectedCategory, youtubeMusicProvider, refreshCategory) {
+        val category = selectedCategory
+        if (category == null) {
+            categoryShelves = emptyList()
+            categoryError = null
+            categoryLoading = false
+            return@LaunchedEffect
+        }
+        categoryLoading = true
+        categoryError = null
+        categoryShelves = emptyList()
+        try {
+            categoryShelves = youtubeMusicProvider.categoryPage(category)
+            if (categoryShelves.isEmpty()) categoryError = "Nothing is available in this section right now."
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            categoryError = "This section could not be opened. Check your connection and try again."
+        } finally {
+            categoryLoading = false
+        }
+    }
+
+    // Audio permission and MediaStore observation live at app level, not inside Library.
+    // This keeps the local library updating while the user is on Home, Playlists or Settings.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val audioPermission = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+    var requestAttemptedThisForeground by remember { mutableStateOf(false) }
+    var foregroundAccessHandled by remember { mutableStateOf(false) }
+    var permissionRequestInFlight by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        permissionRequestInFlight = false
+        if (granted) {
+            if (!foregroundAccessHandled) {
+                foregroundAccessHandled = true
+                viewModel.onAppForegroundedWithAudioAccess()
+            }
+        } else {
+            viewModel.onAudioAccessDenied()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, audioPermission) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    val hasPermission = context.checkSelfPermission(audioPermission) ==
+                        PackageManager.PERMISSION_GRANTED
+                    if (hasPermission) {
+                        if (!foregroundAccessHandled && !permissionRequestInFlight) {
+                            foregroundAccessHandled = true
+                            viewModel.onAppForegroundedWithAudioAccess()
+                        }
+                    } else if (!requestAttemptedThisForeground && !permissionRequestInFlight) {
+                        requestAttemptedThisForeground = true
+                        permissionRequestInFlight = true
+                        viewModel.onAudioAccessDenied()
+                        permissionLauncher.launch(audioPermission)
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    requestAttemptedThisForeground = false
+                    foregroundAccessHandled = false
+                    permissionRequestInFlight = false
+                    viewModel.onAppBackgrounded()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.onAppBackgrounded()
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            Column {
+                if (playback.currentTrackId != null) {
+                    MiniPlayer(
+                        playback = playback,
+                        onOpen = { nowPlayingOpen = true },
+                        onTogglePlayback = viewModel::toggleCurrentPlayback
+                    )
+                }
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
+                    SonaraTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = {
+                                selectedTab = tab
+                                youtubeExplorerOpen = false
+                            },
+                            icon = {
+                                Text(
+                                    tab.symbol,
+                                    fontSize = 21.sp,
+                                    fontWeight = if (selectedTab == tab) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            },
+                            label = { Text(tab.label, fontSize = 10.sp) },
+                            alwaysShowLabel = true
+                        )
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentAlignment = Alignment.TopStart
+        ) {
+            if (youtubeExplorerOpen) {
+                YouTubeMusicExplorer(
+                    provider = youtubeMusicProvider,
+                    onDismiss = {
+                        youtubeExplorerOpen = false
+                        explorerInitialQuery = ""
+                        explorerInitialItem = null
+                    },
+                    onPlayTracks = { songs, selectedIndex ->
+                        viewModel.playExternalQueue(
+                            youtubeMusicProvider.toTracks(songs),
+                            selectedIndex
+                        )
+                        youtubeExplorerOpen = false
+                        explorerInitialQuery = ""
+                        explorerInitialItem = null
+                        nowPlayingOpen = true
+                    },
+                    initialQuery = explorerInitialQuery,
+                    initialItem = explorerInitialItem
+                )
+            } else {
+                Crossfade(
+                    targetState = selectedTab,
+                    animationSpec = tween(durationMillis = 160),
+                    label = "sonara-main-tabs"
+                ) { tab ->
+                    when (tab) {
+                    SonaraTab.HOME -> YouTubeMusicHomeTab(
+                        shelves = if (selectedCategory == null) {
+                            (homeShelves + explorePage?.shelves.orEmpty()).distinctBy { it.title }
+                        } else categoryShelves,
+                        shortcuts = explorePage?.shortcuts.orEmpty(),
+                        isLoading = if (selectedCategory == null) homeLoading else categoryLoading,
+                        error = if (selectedCategory == null) homeError else categoryError,
+                        selectedCategory = selectedCategory,
+                        recentlyPlayed = recentlyPlayed,
+                        mostPlayed = mostPlayed,
+                        onPlayLocalTrack = viewModel::play,
+                        onSearch = { query ->
+                            explorerInitialItem = null
+                            explorerInitialQuery = query
+                            youtubeExplorerOpen = true
+                        },
+                        onOpenItem = { item ->
+                            explorerInitialQuery = ""
+                            explorerInitialItem = item
+                            youtubeExplorerOpen = true
+                        },
+                        onOpenCategory = { selectedCategory = it },
+                        onBackFromCategory = { selectedCategory = null },
+                        onRetry = {
+                            if (selectedCategory == null) refreshHome++ else refreshCategory++
+                        }
+                    )
+
+                    SonaraTab.LIBRARY -> LibraryScreen(
+                        viewModel = viewModel,
+                        onOpenNowPlaying = { nowPlayingOpen = true }
+                    )
+
+                    SonaraTab.PLAYLISTS -> PlaylistsTab(
+                        viewModel = viewModel,
+                        onOpenNowPlaying = { nowPlayingOpen = true },
+                        onGoToLibrary = { selectedTab = SonaraTab.LIBRARY }
+                    )
+
+                    SonaraTab.SETTINGS -> SettingsTab(
+                        viewModel = viewModel,
+                        darkTheme = darkTheme,
+                        onDarkThemeChange = onDarkThemeChange
+                    )
+                    }
+                }
+            }
+        }
+    }
+
+    if (nowPlayingOpen && playback.currentTrackId != null) {
+        NowPlayingScreen(
+            playback = playback,
+            onDismiss = { nowPlayingOpen = false },
+            onTogglePlayback = viewModel::toggleCurrentPlayback,
+            onPrevious = viewModel::skipToPrevious,
+            onNext = viewModel::skipToNext,
+            onSeekTo = viewModel::seekTo,
+            onToggleShuffle = viewModel::toggleShuffle,
+            onCycleRepeatMode = viewModel::cycleRepeatMode,
+            youtubeMusicProvider = youtubeMusicProvider,
+            playlists = playlists,
+            onSaveToPlaylist = { playlistId, track ->
+                viewModel.addToPlaylist(playlistId, track)
+            },
+            onCreatePlaylist = { name, track ->
+                viewModel.createPlaylist(name) { id ->
+                    viewModel.addToPlaylist(id, track)
+                }
+            },
+            onPlayYouTubeQueue = { songs, index ->
+                viewModel.playExternalQueue(youtubeMusicProvider.toTracks(songs), index)
+            }
+        )
+    }
+
+}

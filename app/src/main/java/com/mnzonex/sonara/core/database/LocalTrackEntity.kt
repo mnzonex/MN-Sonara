@@ -6,11 +6,18 @@ import androidx.room.PrimaryKey
 
 /**
  * A lightweight snapshot of a MediaStore audio item.
- * We intentionally store content URIs and metadata, never raw filesystem paths.
+ * We intentionally store content URIs and relative folder metadata, never absolute file paths.
  */
 @Entity(
     tableName = "local_tracks",
-    indices = [Index(value = ["title"]), Index(value = ["artist"])]
+    indices = [
+        Index(value = ["title"]),
+        Index(value = ["artist"]),
+        Index(value = ["album"]),
+        Index(value = ["folderName"]),
+        Index(value = ["genre"]),
+        Index(value = ["lastPlayedAtEpochMs"])
+    ]
 )
 data class LocalTrackEntity(
     @PrimaryKey val mediaStoreId: String,
@@ -20,5 +27,15 @@ data class LocalTrackEntity(
     val durationMs: Long,
     val artworkUri: String?,
     val playbackUri: String,
-    val dateModifiedSeconds: Long
+    val dateModifiedSeconds: Long,
+    val relativePath: String? = null,
+    val folderName: String? = null,
+    val displayName: String? = null,
+    val mimeType: String? = null,
+    val sizeBytes: Long = 0L,
+    val dateAddedSeconds: Long = 0L,
+    val genre: String? = null,
+    val isFavorite: Boolean = false,
+    val playCount: Int = 0,
+    val lastPlayedAtEpochMs: Long? = null
 )

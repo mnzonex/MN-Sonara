@@ -1,5 +1,6 @@
 package com.mnzonex.sonara.core.player
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
@@ -33,6 +34,7 @@ import java.util.concurrent.Executor
  * Queue preparation happens off the main thread; MediaController calls and
  * Player callbacks remain on the main thread.
  */
+@SuppressLint("UnsafeOptInUsageError")
 class LocalPlaybackController(context: Context) : PlaybackController {
     private val appContext = context.applicationContext
     private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -133,6 +135,43 @@ class LocalPlaybackController(context: Context) : PlaybackController {
         }
     }
 
+    override fun appendToQueue(
+        tracks: List<Track>,
+        onError: (Throwable) -> Unit
+    ) {
+        if (tracks.isEmpty()) return
+
+        workerScope.launch {
+            try {
+                val items = buildQueue(tracks, 0).first
+                if (items.isEmpty()) return@launch
+
+                val future = getOrCreateControllerFuture()
+                future.addListener({
+                    try {
+                        val controller = future.get()
+                        attachPlayerListener(controller)
+                        val resumeFromEnd = controller.playbackState == Player.STATE_ENDED
+                        val nextIndex = controller.mediaItemCount
+                        controller.addMediaItems(items)
+                        if (resumeFromEnd && controller.mediaItemCount > nextIndex) {
+                            desiredPlayWhenReady = true
+                            controller.seekTo(nextIndex, C.TIME_UNSET)
+                            controller.play()
+                        }
+                        syncPlaybackState(controller)
+                    } catch (error: Exception) {
+                        onError(error.cause ?: error)
+                    }
+                }, mainExecutor)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                onError(error)
+            }
+        }
+    }
+
     override fun togglePlayback() {
         val controller = attachedController
         if (controller == null) {
@@ -152,6 +191,22 @@ class LocalPlaybackController(context: Context) : PlaybackController {
             controller.play()
         } else {
             controller.pause()
+        }
+        syncPlaybackState(controller)
+    }
+
+    override fun toggleShuffle() {
+        val controller = attachedController ?: return
+        controller.shuffleModeEnabled = !controller.shuffleModeEnabled
+        syncPlaybackState(controller)
+    }
+
+    override fun cycleRepeatMode() {
+        val controller = attachedController ?: return
+        controller.repeatMode = when (controller.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
         }
         syncPlaybackState(controller)
     }
@@ -213,7 +268,14 @@ class LocalPlaybackController(context: Context) : PlaybackController {
                 .setMediaId(track.id)
                 .setUri(uri)
                 .setMediaMetadata(metadata)
-                .build()
+                .build().also {
+                    if (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                        android.util.Log.d(
+                            "SonaraArtwork",
+                            "queue track=${track.id} title=${track.title} artwork=${track.artworkUri}"
+                        )
+                    }
+                }
         }
 
         return mediaItems to queueStartIndex
@@ -259,8 +321,16 @@ class LocalPlaybackController(context: Context) : PlaybackController {
 
     private fun syncPlaybackState(player: Player) {
         val mediaItem = player.currentMediaItem
-        val metadata = player.mediaMetadata
+        // Session metadata may briefly retain the previous item's artwork during a transition.
+        // The current MediaItem is the authoritative source for title/artist/album/cover.
+        val metadata = mediaItem?.mediaMetadata ?: player.mediaMetadata
         val newTrackId = mediaItem?.mediaId?.takeIf(String::isNotBlank)
+        if (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            android.util.Log.d(
+                "SonaraArtwork",
+                "current id=$newTrackId itemArt=${mediaItem?.mediaMetadata?.artworkUri} playerArt=${player.mediaMetadata.artworkUri} title=${mediaItem?.mediaMetadata?.title}"
+            )
+        }
         val duration = player.duration
             .takeIf { it != C.TIME_UNSET && it >= 0L }
             ?: 0L
@@ -275,10 +345,16 @@ class LocalPlaybackController(context: Context) : PlaybackController {
                 sourceUri = mediaItem?.localConfiguration?.uri?.toString(),
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                isEnded = player.playbackState == Player.STATE_ENDED,
+                shuffleEnabled = player.shuffleModeEnabled,
+                repeatMode = player.repeatMode,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
                 durationMs = duration,
                 currentIndex = player.currentMediaItemIndex,
                 queueSize = player.mediaItemCount,
+                queueTrackIds = (0 until player.mediaItemCount).map { index ->
+                    player.getMediaItemAt(index).mediaId
+                },
                 errorMessage = if (player.isPlaying || player.playbackState == Player.STATE_BUFFERING) {
                     null
                 } else {

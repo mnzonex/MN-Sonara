@@ -14,7 +14,13 @@ class HomeViewModelFactory(
         }
         return HomeViewModel(
             localMusicRepository = appContainer.localMusicRepository,
-            playbackController = appContainer.createPlaybackController()
+            playbackController = appContainer.createPlaybackController(),
+            localLibraryRepository = appContainer.localLibraryRepository,
+            loadAutoplayTracks = { videoId ->
+                appContainer.youtubeMusicCatalogProvider.toTracks(
+                    appContainer.youtubeMusicCatalogProvider.next(videoId).songs
+                )
+            }
         ) as T
     }
 }

@@ -3,62 +3,67 @@
 ## Automated CI gates
 
 1. Gradle dependency/configuration and Kotlin compilation.
-2. Local JVM unit tests for entity mapping and HomeViewModel sync/error behavior.
+2. JVM unit tests for entity mapping, YouTube Music parsing and HomeViewModel behavior.
 3. Android lint.
-4. Instrumentation smoke-test source compilation.
-5. Debug APK assembly.
-6. Minified release APK assembly to catch R8/resource-shrinking issues.
+4. Instrumentation-test source compilation.
+5. Database migration test: v1 to v2 schema validation and preservation of an existing track.
+6. Room library persistence test: favourites, play counts and playlist membership survive a MediaStore rescan.
+7. Compose UI smoke tests on a connected Android device.
+8. Debug APK assembly.
+9. Minified release APK assembly to catch R8/resource-shrinking issues.
 
-CI does not start a hosted Android emulator. The instrumentation test can be run against a connected physical phone with USB debugging enabled.
+CI compiles instrumentation tests but does not necessarily boot a hosted Android emulator. Connected physical-device runs are required for handset-specific behavior.
+
+## Database and library instrumentation tests
+
+- Migrate a v1 Room database to v2 and validate the complete schema.
+- Confirm existing track metadata and playback content URI survive migration.
+- Confirm new non-null columns receive safe defaults and nullable fields remain null.
+- Confirm favourites, play count and last-played time survive `replaceAll` during a rescan.
+- Confirm playlist membership remains attached to the same MediaStore track ID after a rescan.
+- Confirm deleting a playlist cascades to its playlist entries.
+- Confirm an inserted play increments the count and is visible to recent/most-played queries.
 
 ## Physical-device smoke test
 
-1. Install the debug APK and launch Sonara.
-2. Confirm the first-launch audio permission prompt appears; grant it.
-3. Confirm local songs load automatically without a scan button.
+1. Install/update the debug APK and launch Sonara without clearing app data.
+2. Confirm audio permission handling is correct; grant access when prompted.
+3. Confirm local songs load automatically without a manual scan action.
 4. Force-close and reopen the app. Confirm the cached library appears while refresh runs.
 5. Put Sonara in the background and return. Confirm the library refreshes.
-6. Add a supported audio file while Sonara is open; wait for Android MediaStore to index it and confirm it appears.
-7. Remove a test audio file and confirm it disappears after the index updates.
-8. Play a track. Confirm audio starts, then pause/resume from the notification or lock screen.
-9. Unplug wired headphones or disconnect Bluetooth and confirm playback pauses.
-10. Deny/revoke audio permission and confirm the library is hidden without a crash; allow access again in Settings and reopen.
-11. Check an empty library and a larger library.
-12. Save a logcat capture if any step fails.
+6. Add/remove an indexed audio file while Sonara is open and confirm the library updates.
+7. Open Artists, Albums, Folders and Genres; open a group and play a track.
+8. Search across title, artist, album, folder, file name and genre.
+9. Create a playlist, add multiple songs, remove a song, rename and delete the playlist.
+10. Mark/unmark a favourite and verify the state persists after app restart.
+11. Play a local song and verify Recently played and Most played update without duplicate counts on pause/resume.
+12. Play a track. Confirm audio starts, then pause/resume from notification or lock screen.
+13. Unplug wired headphones or disconnect Bluetooth and confirm playback pauses.
+14. Deny/revoke audio permission and confirm the library is hidden without a crash; enable access again in Settings.
+15. Check empty, small and large local libraries. Save logcat output if any step fails.
 
-## Detailed physical-device gates
+## YouTube Music catalogue check
 
-### Install and permissions
-- Fresh install and first-launch audio permission prompt.
-- Grant, deny, deny repeatedly, and enable permission through Android Settings.
-- Revoke permission in Settings while the app is backgrounded.
-- Relaunch after process death and after device reboot.
+- Open Search music.
+- Search for a common song title and verify suggestions/search results on a working network.
+- Switch between Songs, Albums, Artists, Playlists and Videos.
+- Open an album, artist and playlist browse page.
+- Open lyrics for a supported song.
+- Open a song in the official YouTube Music app.
+- Verify an offline/network error is recoverable and does not interrupt local playback.
 
-### Local media library
-- Empty device, one audio file, and a large library.
-- MP3, M4A/AAC, FLAC and other formats supported by the device decoder.
-- Missing/unknown title, artist or album metadata.
-- Missing artwork and deleted/moved files.
-- Add/remove files while app is foregrounded and during an active scan.
-- Audio copied to SD card or secondary external storage where available.
-- MediaStore unavailable or temporarily returning a null cursor; cached list must not be erased.
+Catalogue search results are metadata-only. Direct YouTube Music streaming inside Sonara is not implemented.
 
-### Playback
-- Play a track, then pause/resume from notification and lock screen.
-- Next/previous queue items and end-of-queue behavior.
-- Audio focus interruption by another app, then regain focus.
-- Unplug wired headphones and disconnect Bluetooth output.
-- Screen off, app backgrounded, and navigation away from Sonara.
-- Remove/revoke access to a file during playback and confirm graceful error handling.
-- Process/service recreation.
+## Detailed release verification
 
-### Release verification
 - Minified release APK starts on a physical device.
-- APK size recorded.
-- Signature verified with apksigner.
-- Install over the previous signed release.
-- Keystore absent from repository and build logs.
+- APK size and ABI contents are recorded.
+- APK signature is verified with Android SDK Build Tools.
+- Install-over-update test passes using the retained release key.
+- Keystore is absent from repository, logs and release artifacts.
+- Third-party notices and GPL-3.0 obligations are reviewed.
+- Release notes and known limitations are written.
 
 ## Known limits
 
-JVM tests and source compilation do not prove real device behavior. The handset pass is required to verify actual MediaStore contents, vendor-specific permission behavior, Bluetooth routing, notification UI and audio focus.
+JVM tests and source compilation do not prove real device behavior. A handset pass is required to verify MediaStore results, vendor-specific permission behavior, Bluetooth routing, notification UI, actual network access and audio focus. YouTube Music's undocumented web endpoint may change independently of Sonara.

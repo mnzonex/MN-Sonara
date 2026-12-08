@@ -16,10 +16,14 @@ data class PlaybackSnapshot(
     val sourceUri: String? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
+    val isEnded: Boolean = false,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val currentIndex: Int = -1,
     val queueSize: Int = 0,
+    val queueTrackIds: List<String> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -39,7 +43,15 @@ interface PlaybackController {
         onError: (Throwable) -> Unit
     )
 
+    /** Appends without interrupting the song that is currently playing. */
+    fun appendToQueue(
+        tracks: List<Track>,
+        onError: (Throwable) -> Unit = {}
+    ) = Unit
+
     fun togglePlayback()
+    fun toggleShuffle() = Unit
+    fun cycleRepeatMode() = Unit
     fun seekTo(positionMs: Long)
     fun skipToNext()
     fun skipToPrevious()

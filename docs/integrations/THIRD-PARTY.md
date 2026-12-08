@@ -1,41 +1,47 @@
 # Third-party components and source integrations
 
-No third-party application source code has been copied into Sonara's repository at foundation stage. The following Android dependencies are managed through Gradle's version catalog.
+This inventory reflects the dependencies and adapted source actually present in the repository. Keep it in sync with `gradle/libs.versions.toml`.
+
+## Adapted application source
+
+| Component | Source | Use in Sonara | License / notes |
+|---|---|---|---|
+| Hidara for Android | https://github.com/FlinnZee/hidara-android | Adapted YouTube Music InnerTube client, JSON helpers, catalogue parsing/models and stream resolver logic | GPL-3.0; see `LICENSE`, `THIRD_PARTY_NOTICES.md` and `docs/source-integration/YOUTUBE-MUSIC.md` |
+
+Sonara adapts the YouTube Music catalogue and stream-resolution parts of Hidara. Its application UI, local library, account/cloud sync, update system, branding and playback service are not included. Sonara keeps its own Media3 MediaSessionService and local playback controller.
+
+## Gradle dependencies
 
 | Component | Current pin | Upstream | License / notes |
 |---|---:|---|---|
 | Jetpack Compose BOM | 2026.05.00 | https://developer.android.com/jetpack/compose/bom | AndroidX / Apache-2.0 |
 | Activity Compose | 1.12.2 | https://developer.android.com/jetpack/androidx/releases/activity | AndroidX / Apache-2.0 |
 | Lifecycle Compose | 2.9.4 | https://developer.android.com/jetpack/androidx/releases/lifecycle | AndroidX / Apache-2.0 |
-| Navigation Compose | 2.9.8 | https://developer.android.com/jetpack/androidx/releases/navigation | AndroidX / Apache-2.0 |
-| Media3 ExoPlayer + Session | 1.11.1 | https://developer.android.com/jetpack/androidx/releases/media3 | AndroidX / Apache-2.0 |
+| Media3 ExoPlayer + Session + OkHttp DataSource + Database | 1.11.1 | https://developer.android.com/jetpack/androidx/releases/media3 | AndroidX / Apache-2.0 |
+| NewPipe Extractor | v0.27.1 | https://github.com/TeamNewPipe/NewPipeExtractor | GPL-3.0-or-later |
 | Room | 2.8.5 | https://developer.android.com/jetpack/androidx/releases/room | AndroidX / Apache-2.0 |
-| DataStore | 1.2.0 | https://developer.android.com/jetpack/androidx/releases/datastore | AndroidX / Apache-2.0 |
-| OkHttp | 5.4.0 | https://github.com/square/okhttp | Apache-2.0 |
-| Coil | 3.4.0 | https://github.com/coil-kt/coil | Apache-2.0 |
+| OkHttp | 4.12.0 | https://github.com/square/okhttp | Apache-2.0 |
+| Kotlin Serialization | 1.9.0 | https://github.com/Kotlin/kotlinx.serialization | Apache-2.0 |
+| Coil Compose | 2.7.0 | https://github.com/coil-kt/coil | Apache-2.0 |
 | Kotlin Coroutines | 1.11.0 | https://github.com/Kotlin/kotlinx.coroutines | Apache-2.0 |
+| AndroidX Test + JUnit | Version catalog | https://developer.android.com/training/testing | Apache-2.0 / EPL-1.0 for JUnit |
 
 ## Android build compatibility
 
-The initial dependency set was moved back to Android API 36-compatible stable versions after CI reported that the then-latest Compose 1.13, Material 3 1.5, Navigation 2.10, Coil 3.6, Core 1.19, Lifecycle 2.11, and OkHttp 5.5.1 metadata required API 37. API 37 was not available through the configured Android SDK package channel in GitHub Actions at the time of this foundation build.
+The project currently compiles against Android SDK 36 and Kotlin 2.2.10. OkHttp 4.12.0 and Kotlin Serialization 1.9.0 are pinned to versions compatible with this toolchain. Dependency upgrades must be validated by unit tests, Android lint, debug/release builds and connected-device tests before adoption.
 
-Coil 3.5.0 was also found to pull Kotlin 2.4.0 metadata, which is newer than the AGP 9.1.1 built-in Kotlin 2.2 compiler can read; Sonara therefore pins Coil 3.4.0 for the initial build.
+## Source import checklist
 
-The current pin set is intentionally conservative so the first app foundation can compile on the stable API 36 platform. Dependency upgrades must be validated by CI before being adopted.
-
-## Import checklist
-
-Before copying or adapting any upstream code:
-
+Before copying or adapting upstream code:
 1. Record the canonical upstream repository and exact commit or release tag.
-2. Read the complete license and any additional asset, font, or model notices.
-3. Identify whether the code is copied, modified, linked as a library, or used only as a reference.
-4. Preserve copyright and license headers.
+2. Read the complete license and any additional asset, font or model notices.
+3. Identify whether the code is copied, modified, linked as a library or used only as a reference.
+4. Preserve copyright and license notices.
 5. Record local changes and update this inventory.
-6. Review obligations before distributing an APK.
+6. Review source and binary distribution obligations before publishing.
 
-GPL-family components require a separate compatibility and distribution review before integration. Attribution alone does not satisfy every license obligation.
+## External stream extraction
 
-## Reviewed but not copied
+NewPipe Extractor is used as a dependency, not copied wholesale into the source tree. Sonara provides its own Downloader implementation, combines NewPipe extraction with fallback InnerTube player clients, and routes the resolved URL through Sonara's Media3 data source and bounded cache. This does not make YouTube's private endpoints stable or official.
 
-The Hidara Android repository and NewPipe Extractor were inspected as architecture references. Their GPL-3.0 licensing and Hidara's private YouTube Music stream-resolution implementation are not part of this foundation. No extraction/bypass implementation has been copied into Sonara.
+The combined Sonara application is distributed under GPL-3.0-only because it includes modified GPL-3.0 source. The corresponding source and license are kept in this repository. Review the license requirements before distributing APKs or other binaries.

@@ -1,13 +1,18 @@
-﻿package com.mnzonex.sonara.source.youtube
+package com.mnzonex.sonara.source.youtube
 
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.source.api.CatalogSearchResult
 import com.mnzonex.sonara.source.api.MusicCatalogProvider
 import com.mnzonex.sonara.source.youtube.innertube.YouTubeMusic
 import com.mnzonex.sonara.source.youtube.model.MusicItem
+import com.mnzonex.sonara.source.youtube.model.NextPage
 import com.mnzonex.sonara.source.youtube.model.SearchFilter
 import com.mnzonex.sonara.source.youtube.model.SearchPage
 import com.mnzonex.sonara.source.youtube.model.Song
+import com.mnzonex.sonara.source.youtube.model.Shelf
+import com.mnzonex.sonara.source.youtube.model.ExplorePage
+import com.mnzonex.sonara.source.youtube.model.Category
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Adapts YouTube Music catalogue metadata to Sonara's provider contract.
@@ -19,6 +24,14 @@ class YouTubeMusicCatalogProvider(
     private val music: YouTubeMusic
 ) : MusicCatalogProvider {
     override val providerId: String = PROVIDER_ID
+
+    private data class CachedNextPage(
+        val page: NextPage,
+        val storedAtMillis: Long
+    )
+
+    /** The player screen and autoplay controller share one short-lived Next response. */
+    private val nextPageCache = ConcurrentHashMap<String, CachedNextPage>()
 
     override suspend fun search(query: String): CatalogSearchResult {
         if (query.isBlank()) return CatalogSearchResult(emptyList())
@@ -36,16 +49,53 @@ class YouTubeMusicCatalogProvider(
 
     suspend fun suggestions(query: String) = music.suggestions(query.trim())
 
+    /** Starts the full result request while the person is still looking at live suggestions. */
+    fun prefetch(query: String, filter: SearchFilter = SearchFilter.All) {
+        music.prefetch(query.trim(), filter)
+    }
+
+    suspend fun home(pages: Int = 2): List<Shelf> = music.home(pages)
+
+    suspend fun explore(): ExplorePage = music.explore()
+
+    suspend fun categoryPage(category: Category): List<Shelf> =
+        music.categoryPage(category.browseId, category.params)
+
     suspend fun album(browseId: String) = music.album(browseId)
 
     suspend fun artist(browseId: String) = music.artist(browseId)
 
     suspend fun playlist(playlistId: String) = music.playlist(playlistId)
 
-    suspend fun next(videoId: String, playlistId: String? = null) =
-        music.next(videoId, playlistId)
+    suspend fun next(videoId: String, playlistId: String? = null): NextPage {
+        val key = videoId + "|" + (playlistId ?: "")
+        val now = System.currentTimeMillis()
+        nextPageCache[key]?.let { cached ->
+            if (now - cached.storedAtMillis in 0 until NEXT_CACHE_TTL_MS &&
+                cached.page.songs.isNotEmpty()
+            ) {
+                return cached.page
+            }
+            nextPageCache.remove(key, cached)
+        }
+
+        val page = music.next(videoId, playlistId)
+        // Do not pin empty responses: transient/rate-limit failures can recover on retry.
+        if (page.songs.isNotEmpty()) {
+            nextPageCache[key] = CachedNextPage(page, now)
+            if (nextPageCache.size > MAX_CACHED_NEXT_PAGES) {
+                val oldest = nextPageCache.entries.minByOrNull { it.value.storedAtMillis }?.key
+                if (oldest != null) nextPageCache.remove(oldest)
+            }
+        }
+        return page
+    }
 
     suspend fun lyrics(lyricsBrowseId: String) = music.lyrics(lyricsBrowseId)
+
+    fun mapSong(song: Song): Track = song.toTrack()
+
+    fun toTracks(songs: List<Song>): List<Track> = songs.map(::mapSong)
 
     private fun SearchPage.songs(): List<Song> = buildList {
         (top as? Song)?.let(::add)
@@ -61,11 +111,15 @@ class YouTubeMusicCatalogProvider(
         durationMs = durationMs,
         sourceId = PROVIDER_ID,
         isLocal = false,
-        playbackUri = null
+        playbackUri = "$PLAYBACK_SCHEME://$PLAYBACK_HOST/$id"
     )
 
     companion object {
         const val PROVIDER_ID = "youtube_music"
+        const val PLAYBACK_SCHEME = "sonara"
+        const val PLAYBACK_HOST = "ytm"
+        private const val NEXT_CACHE_TTL_MS = 90_000L
+        private const val MAX_CACHED_NEXT_PAGES = 48
     }
 }
 

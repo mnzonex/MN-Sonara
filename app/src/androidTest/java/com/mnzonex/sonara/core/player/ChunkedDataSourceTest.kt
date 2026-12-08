@@ -1,0 +1,134 @@
+package com.mnzonex.sonara.core.player
+
+import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@UnstableApi
+private class FakeRangeDataSource(
+    private val bytes: ByteArray,
+    private val dropAfterBytes: Long = -1L
+) : DataSource {
+    val requests = mutableListOf<Pair<Long, Long>>()
+    private var position = 0L
+    private var remaining = 0L
+    private var sent = 0L
+    private var dropped = false
+    private var currentSpec: DataSpec? = null
+
+    override fun open(dataSpec: DataSpec): Long {
+        currentSpec = dataSpec
+        position = dataSpec.position
+        val requested = if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
+            bytes.size.toLong() - position
+        } else {
+            dataSpec.length
+        }
+        remaining = minOf(requested, bytes.size.toLong() - position)
+        requests += dataSpec.position to dataSpec.length
+        return remaining
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (remaining <= 0L) return C.RESULT_END_OF_INPUT
+        if (!dropped && dropAfterBytes >= 0L && sent >= dropAfterBytes) {
+            dropped = true
+            throw IOException("simulated mobile network drop")
+        }
+
+        val untilDrop = if (!dropped && dropAfterBytes >= 0L) {
+            (dropAfterBytes - sent).coerceAtLeast(1L)
+        } else {
+            Long.MAX_VALUE
+        }
+        val count = minOf(length.toLong(), remaining, 7_000L, untilDrop).toInt()
+        System.arraycopy(bytes, position.toInt(), buffer, offset, count)
+        position += count
+        remaining -= count
+        sent += count
+        return count
+    }
+
+    override fun getUri(): Uri? = currentSpec?.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = emptyMap()
+    override fun close() = Unit
+    override fun addTransferListener(transferListener: TransferListener) = Unit
+}
+
+@RunWith(AndroidJUnit4::class)
+@UnstableApi
+class ChunkedDataSourceTest {
+    private val bytes = ByteArray(2_600_000) { (it * 31 % 251).toByte() }
+
+    private fun readAll(source: DataSource, uri: Uri): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(32 * 1024)
+        source.open(DataSpec(uri))
+        while (true) {
+            val count = source.read(buffer, 0, buffer.size)
+            if (count == C.RESULT_END_OF_INPUT) break
+            output.write(buffer, 0, count)
+        }
+        source.close()
+        return output.toByteArray()
+    }
+
+    private fun youtubeUri(client: String = "WEB_REMIX"): Uri = Uri.parse(
+        "https://rr1---sn-abc.googlevideo.com/videoplayback?c=$client&clen=${bytes.size}"
+    )
+
+    @Test
+    fun readsAStreamInOneMegabyteRanges() {
+        val upstream = FakeRangeDataSource(bytes)
+        val actual = readAll(ChunkedDataSource(upstream), youtubeUri())
+
+        assertArrayEquals(bytes, actual)
+        assertEquals(3, upstream.requests.size)
+        assertTrue(upstream.requests.all { it.second <= ChunkedDataSource.CHUNK_BYTES })
+    }
+
+    @Test
+    fun resumesTheSameRangeAfterAConnectionDrop() {
+        val upstream = FakeRangeDataSource(bytes, dropAfterBytes = 1_200_000L)
+        val actual = readAll(ChunkedDataSource(upstream), youtubeUri())
+
+        assertArrayEquals(bytes, actual)
+        assertEquals("The dropped range should be requested again.", 4, upstream.requests.size)
+        assertEquals(
+            "Retry must resume at the exact byte where the previous range stopped.",
+            upstream.requests[1].first + 151_424L,
+            upstream.requests[2].first
+        )
+    }
+
+    @Test
+    fun usesSmallerRangesForAndroidVr() {
+        val upstream = FakeRangeDataSource(bytes)
+        val actual = readAll(ChunkedDataSource(upstream), youtubeUri("ANDROID_VR"))
+
+        assertArrayEquals(bytes, actual)
+        assertEquals(5, upstream.requests.size)
+        assertTrue(upstream.requests.all { it.second <= ChunkedDataSource.SMALL_CHUNK_BYTES })
+    }
+
+    @Test
+    fun leavesOrdinaryLocalOrOtherHttpUrisUntouched() {
+        val upstream = FakeRangeDataSource(bytes)
+        val actual = readAll(ChunkedDataSource(upstream), Uri.parse("https://example.test/audio.mp3"))
+
+        assertArrayEquals(bytes, actual)
+        assertEquals(1, upstream.requests.size)
+        assertEquals(C.LENGTH_UNSET.toLong(), upstream.requests.single().second)
+    }
+}

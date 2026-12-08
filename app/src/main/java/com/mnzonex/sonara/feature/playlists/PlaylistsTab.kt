@@ -1,0 +1,332 @@
+package com.mnzonex.sonara.feature.playlists
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mnzonex.sonara.domain.model.MusicPlaylist
+import com.mnzonex.sonara.feature.home.HomeViewModel
+import com.mnzonex.sonara.feature.home.TrackRow
+import kotlinx.coroutines.flow.flowOf
+
+@Composable
+fun PlaylistsTab(
+    viewModel: HomeViewModel,
+    onOpenNowPlaying: () -> Unit,
+    onGoToLibrary: () -> Unit
+) {
+    val playlists by viewModel.playlists.collectAsState()
+    val playback by viewModel.playbackState.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var nameDraft by remember { mutableStateOf("") }
+    var editingPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
+    var deleteCandidate by remember { mutableStateOf<MusicPlaylist?>(null) }
+
+    val tracksFlow = remember(selectedPlaylistId) {
+        selectedPlaylistId?.let(viewModel::observePlaylistTracks) ?: flowOf(emptyList())
+    }
+    val selectedTracks by tracksFlow.collectAsState(initial = emptyList())
+    val visiblePlaylists = remember(playlists, query) {
+        playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(17.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (selectedPlaylistId == null) "Your playlists" else "Playlist",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.7).sp
+                )
+                Text(
+                    if (selectedPlaylistId == null) "${playlists.size} collections" else "${selectedTracks.size} songs",
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.52f),
+                    fontSize = 12.sp
+                )
+            }
+            if (selectedPlaylistId != null) {
+                TextButton(onClick = { selectedPlaylistId = null }) { Text("Done") }
+            } else {
+                Button(onClick = {
+                    nameDraft = ""
+                    showCreateDialog = true
+                }) { Text("New") }
+            }
+        }
+
+        if (selectedPlaylistId == null) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                singleLine = true,
+                placeholder = { Text("Find a playlist") },
+                leadingIcon = { Text("⌕", color = MaterialTheme.colorScheme.primary, fontSize = 23.sp) }
+            )
+            if (visiblePlaylists.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(66.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 30.sp)
+                            }
+                        }
+                        Text(
+                            if (playlists.isEmpty()) "Your playlists start here" else "No matching playlists",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            if (playlists.isEmpty()) "Create a playlist, then add songs from your library." else "Try another playlist name.",
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
+                            fontSize = 12.sp
+                        )
+                        if (playlists.isEmpty()) {
+                            TextButton(onClick = onGoToLibrary) { Text("Browse your library") }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    items(visiblePlaylists, key = { it.id }) { playlist ->
+                        PlaylistLine(
+                            playlist = playlist,
+                            onOpen = { selectedPlaylistId = playlist.id },
+                            onRename = {
+                                editingPlaylist = playlist
+                                renameDraft = playlist.name
+                            },
+                            onDelete = { deleteCandidate = playlist }
+                        )
+                    }
+                }
+            }
+        } else {
+            val playlist = playlists.firstOrNull { it.id == selectedPlaylistId }
+            if (selectedTracks.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No songs in this playlist", color = MaterialTheme.colorScheme.onBackground)
+                        TextButton(onClick = onGoToLibrary) { Text("Add songs from Library") }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    item {
+                        Text(
+                            playlist?.name.orEmpty(),
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                            fontSize = 13.sp
+                        )
+                    }
+                    items(selectedTracks, key = { it.id }) { track ->
+                        TrackRow(
+                            track = track,
+                            playback = playback,
+                            playlists = playlists,
+                            removeFromPlaylistId = selectedPlaylistId,
+                            onFavorite = { viewModel.toggleFavorite(track) },
+                            onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
+                            onRemoveFromPlaylist = {
+                                selectedPlaylistId?.let { id ->
+                                    viewModel.removeFromPlaylist(id, track.id)
+                                }
+                            },
+                            onOpen = {
+                                viewModel.play(track)
+                                onOpenNowPlaying()
+                            },
+                            onToggle = { viewModel.togglePlayback(track) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            title = { Text("Create playlist") },
+            text = {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it.take(80) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(20.dp),
+                    label = { Text("Playlist name") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = nameDraft.isNotBlank(),
+                    onClick = {
+                        viewModel.createPlaylist(nameDraft) { id ->
+                            showCreateDialog = false
+                            selectedPlaylistId = id
+                        }
+                    }
+                ) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    editingPlaylist?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { editingPlaylist = null },
+            title = { Text("Rename playlist") },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it.take(80) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(20.dp),
+                    label = { Text("Playlist name") }
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = renameDraft.isNotBlank(), onClick = {
+                    viewModel.renamePlaylist(playlist.id, renameDraft)
+                    editingPlaylist = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editingPlaylist = null }) { Text("Cancel") } }
+        )
+    }
+
+    deleteCandidate?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text("Delete playlist?") },
+            text = { Text("“${playlist.name}” will be removed. Your music files will not be deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deletePlaylist(playlist.id)
+                    deleteCandidate = null
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun PlaylistLine(
+    playlist: MusicPlaylist,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var expanded by remember(playlist.id) { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(19.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(15.dp)),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(15.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 26.sp)
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f).clickable(onClick = onOpen).padding(start = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    playlist.name,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "Personal playlist",
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                    fontSize = 11.sp
+                )
+            }
+            TextButton(onClick = onOpen) { Text("Open") }
+            Box {
+                IconButton(onClick = { expanded = true }) {
+                    Text("⋮", color = MaterialTheme.colorScheme.onSurface, fontSize = 21.sp)
+                }
+                androidx.compose.material3.DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false }
+                ) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Rename") },
+                        onClick = { expanded = false; onRename() }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Delete") },
+                        onClick = { expanded = false; onDelete() }
+                    )
+                }
+            }
+        }
+    }
+}

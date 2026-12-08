@@ -11,7 +11,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,7 +26,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,93 +54,76 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
+import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
-import com.mnzonex.sonara.feature.player.NowPlayingScreen
 import com.mnzonex.sonara.feature.player.TrackArtwork
-import com.mnzonex.sonara.feature.search.YouTubeMusicExplorer
-import com.mnzonex.sonara.source.youtube.YouTubeMusicCatalogProvider
-import java.util.Locale
+import kotlinx.coroutines.flow.flowOf
+
+private enum class LibrarySection(val label: String) {
+    SONGS("Songs"),
+    ARTISTS("Artists"),
+    ALBUMS("Albums"),
+    FOLDERS("Folders"),
+    GENRES("Genres"),
+    FAVORITES("Favorites"),
+    RECENT("Recently played"),
+    MOST_PLAYED("Most played"),
+    RECENTLY_ADDED("Recently added"),
+    DUPLICATES("Duplicates"),
+    PLAYLISTS("Playlists")
+}
+
+private enum class LibrarySort(val label: String) {
+    TITLE_AZ("Title A–Z"),
+    TITLE_ZA("Title Z–A"),
+    ARTIST("Artist"),
+    RECENTLY_PLAYED("Recently played"),
+    RECENTLY_ADDED("Recently added"),
+    DURATION("Duration"),
+    MOST_PLAYED("Most played")
+}
+
+private data class LibraryCollection(
+    val title: String,
+    val subtitle: String,
+    val tracks: List<Track>
+)
 
 @Composable
-fun HomeScreen(
+fun LibraryScreen(
     viewModel: HomeViewModel,
-    youtubeMusicProvider: YouTubeMusicCatalogProvider? = null
+    onOpenNowPlaying: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     val playback by viewModel.playbackState.collectAsState()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var nowPlayingOpen by remember { mutableStateOf(false) }
-    var youtubeExplorerOpen by remember { mutableStateOf(false) }
+    var selectedSection by remember { mutableStateOf(LibrarySection.SONGS) }
+    var selectedCollection by remember { mutableStateOf<LibraryCollection?>(null) }
+    var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+    var localSearchQuery by remember { mutableStateOf("") }
+    var librarySort by remember { mutableStateOf(LibrarySort.TITLE_AZ) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var playlistNameDraft by remember { mutableStateOf("") }
+    var editingPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
 
-    val audioPermission = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_AUDIO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
+    val favoriteTracks by viewModel.favoriteTracks.collectAsState()
+    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsState()
+    val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsState()
+    val playlists by viewModel.playlists.collectAsState()
+    val playlistTracksFlow = remember(selectedPlaylistId) {
+        selectedPlaylistId?.let(viewModel::observePlaylistTracks) ?: flowOf(emptyList())
     }
-
-    var requestAttemptedThisForeground by remember(lifecycleOwner) { mutableStateOf(false) }
-    var foregroundAccessHandled by remember(lifecycleOwner) { mutableStateOf(false) }
-    var permissionRequestInFlight by remember(lifecycleOwner) { mutableStateOf(false) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        permissionRequestInFlight = false
-        if (granted) {
-            if (!foregroundAccessHandled) {
-                foregroundAccessHandled = true
-                viewModel.onAppForegroundedWithAudioAccess()
-            }
-        } else {
-            viewModel.onAudioAccessDenied()
-        }
-    }
-
-    DisposableEffect(lifecycleOwner, audioPermission) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> {
-                    val hasPermission = context.checkSelfPermission(audioPermission) ==
-                        PackageManager.PERMISSION_GRANTED
-
-                    if (hasPermission) {
-                        if (!foregroundAccessHandled && !permissionRequestInFlight) {
-                            foregroundAccessHandled = true
-                            viewModel.onAppForegroundedWithAudioAccess()
-                        }
-                    } else if (!requestAttemptedThisForeground && !permissionRequestInFlight) {
-                        requestAttemptedThisForeground = true
-                        permissionRequestInFlight = true
-                        viewModel.onAudioAccessDenied()
-                        permissionLauncher.launch(audioPermission)
-                    }
-                }
-
-                Lifecycle.Event.ON_STOP -> {
-                    requestAttemptedThisForeground = false
-                    foregroundAccessHandled = false
-                    permissionRequestInFlight = false
-                    viewModel.onAppBackgrounded()
-                }
-
-                else -> Unit
-            }
-        }
-
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            viewModel.onAppBackgrounded()
-        }
-    }
+    val selectedPlaylistTracks by playlistTracksFlow.collectAsState(initial = emptyList())
 
     Column(
         modifier = Modifier
@@ -163,11 +155,13 @@ fun HomeScreen(
                 letterSpacing = 0.1.sp
             )
             Spacer(Modifier.weight(1f))
-            if (youtubeMusicProvider != null) {
-                TextButton(onClick = { youtubeExplorerOpen = true }) {
-                    Text("Search music")
-                }
-            }
+            Text(
+                text = "ON DEVICE",
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.2.sp
+            )
         }
 
         Spacer(modifier = Modifier.height(28.dp))
@@ -228,6 +222,91 @@ fun HomeScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         val visibleTracks = if (state.hasAudioAccess) state.tracks else emptyList()
+
+        if (visibleTracks.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                LibrarySection.entries.filterNot { it == LibrarySection.PLAYLISTS }.forEach { section ->
+                    FilterChip(
+                        selected = selectedSection == section,
+                        onClick = {
+                            selectedSection = section
+                            librarySort = when (section) {
+                                LibrarySection.RECENT -> LibrarySort.RECENTLY_PLAYED
+                                LibrarySection.MOST_PLAYED -> LibrarySort.MOST_PLAYED
+                                LibrarySection.RECENTLY_ADDED -> LibrarySort.RECENTLY_ADDED
+                                else -> LibrarySort.TITLE_AZ
+                            }
+                        },
+                        label = { Text(section.label) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = localSearchQuery,
+                onValueChange = { localSearchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Search your music") },
+                placeholder = { Text("Song, artist, album, folder…") }
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "SORT BY",
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.2.sp
+                )
+                Spacer(Modifier.weight(1f))
+                Box {
+                    TextButton(onClick = { sortMenuExpanded = true }) {
+                        Text(librarySort.label)
+                    }
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false }
+                    ) {
+                        LibrarySort.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    librarySort = option
+                                    sortMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        val normalizedQuery = localSearchQuery.trim()
+        val searchedPlaylists = remember(playlists, normalizedQuery) {
+            playlists.filter { playlist ->
+                normalizedQuery.isBlank() || playlist.name.contains(normalizedQuery, ignoreCase = true)
+            }
+        }
+        val searchedTracks = remember(visibleTracks, normalizedQuery, librarySort) {
+            visibleTracks.filter { track ->
+                normalizedQuery.isBlank() ||
+                    track.title.contains(normalizedQuery, ignoreCase = true) ||
+                    track.artist.contains(normalizedQuery, ignoreCase = true) ||
+                    track.album.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                    track.folderName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                    track.fileName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                    track.genre.orEmpty().contains(normalizedQuery, ignoreCase = true)
+            }.sortedForLibrary(librarySort)
+        }
 
         if (visibleTracks.isEmpty()) {
             Column(
@@ -309,67 +388,325 @@ fun HomeScreen(
                 )
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(visibleTracks, key = { it.id }) { track ->
-                    TrackRow(
-                        track = track,
-                        playback = playback,
-                        onOpen = {
-                            viewModel.play(track)
-                            nowPlayingOpen = true
-                        },
-                        onToggle = { viewModel.togglePlayback(track) }
-                    )
+            when (selectedSection) {
+                LibrarySection.ARTISTS,
+                LibrarySection.ALBUMS,
+                LibrarySection.FOLDERS,
+                LibrarySection.GENRES,
+                LibrarySection.DUPLICATES -> {
+                    val collections = remember(searchedTracks, selectedSection) {
+                        buildLibraryCollections(searchedTracks, selectedSection)
+                    }
+                    if (collections.isEmpty()) {
+                        LibraryEmptyMessage(
+                            when (selectedSection) {
+                                LibrarySection.GENRES -> "No genre tags were found in this music library."
+                                LibrarySection.DUPLICATES -> "No duplicate songs were detected."
+                                LibrarySection.ALBUMS -> "Album information is not available yet."
+                                LibrarySection.FOLDERS -> "No folders were found."
+                                else -> "No artists were found."
+                            }
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            items(collections, key = { it.title + it.subtitle }) { collection ->
+                                LibraryCollectionRow(collection) {
+                                    selectedCollection = collection
+                                }
+                            }
+                        }
+                    }
+                }
+
+                LibrarySection.PLAYLISTS -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Button(onClick = {
+                                playlistNameDraft = ""
+                                showCreatePlaylist = true
+                            }) {
+                                Text("New playlist")
+                            }
+                        }
+                        when {
+                            playlists.isEmpty() -> {
+                                LibraryEmptyMessage("Create a playlist to collect the songs you love.")
+                            }
+                            searchedPlaylists.isEmpty() -> {
+                                LibraryEmptyMessage("No playlists match your search.")
+                            }
+                            else -> {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(searchedPlaylists, key = { it.id }) { playlist ->
+                                        PlaylistRow(
+                                            playlist = playlist,
+                                            onOpen = { selectedPlaylistId = playlist.id },
+                                            onRename = {
+                                                editingPlaylist = playlist
+                                                renameDraft = playlist.name
+                                            },
+                                            onDelete = { viewModel.deletePlaylist(playlist.id) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    val sectionTracks = when (selectedSection) {
+                        LibrarySection.FAVORITES -> favoriteTracks
+                        LibrarySection.RECENT -> recentlyPlayedTracks
+                        LibrarySection.MOST_PLAYED -> mostPlayedTracks
+                        LibrarySection.RECENTLY_ADDED -> visibleTracks.sortedByDescending { it.dateAddedSeconds }
+                        else -> searchedTracks
+                    }.filter { track ->
+                        normalizedQuery.isBlank() ||
+                            track.title.contains(normalizedQuery, ignoreCase = true) ||
+                            track.artist.contains(normalizedQuery, ignoreCase = true) ||
+                            track.album.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                            track.folderName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                            track.fileName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                            track.genre.orEmpty().contains(normalizedQuery, ignoreCase = true)
+                    }.sortedForLibrary(librarySort)
+                    if (sectionTracks.isEmpty()) {
+                        LibraryEmptyMessage(
+                            when (selectedSection) {
+                                LibrarySection.FAVORITES -> "Songs you mark as favorites will appear here."
+                                LibrarySection.RECENT -> "Songs you play will appear here."
+                                LibrarySection.MOST_PLAYED -> "Your most played songs will appear here."
+                                LibrarySection.RECENTLY_ADDED -> "Newly added songs will appear here."
+                                else -> "No songs found."
+                            }
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(sectionTracks, key = { it.id }) { track ->
+                                TrackRow(
+                                    track = track,
+                                    playback = playback,
+                                    playlists = playlists,
+                                    onFavorite = { viewModel.toggleFavorite(track) },
+                                    onAddToPlaylist = { playlistId ->
+                                        viewModel.addToPlaylist(playlistId, track)
+                                    },
+                                    onOpen = {
+                                        viewModel.play(track)
+                                        onOpenNowPlaying()
+                                    },
+                                    onToggle = { viewModel.togglePlayback(track) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        if (playback.currentTrackId != null) {
-            Spacer(Modifier.height(10.dp))
-            MiniPlayer(
-                playback = playback,
-                onOpen = { nowPlayingOpen = true },
-                onTogglePlayback = viewModel::toggleCurrentPlayback
-            )
+    }
+
+    selectedCollection?.let { collection ->
+        Dialog(
+            onDismissRequest = { selectedCollection = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                collection.title,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                collection.subtitle,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        TextButton(onClick = { selectedCollection = null }) { Text("Done") }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        items(collection.tracks, key = { it.id }) { track ->
+                            TrackRow(
+                                track = track,
+                                playback = playback,
+                                playlists = playlists,
+                                onFavorite = { viewModel.toggleFavorite(track) },
+                                onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
+                                onOpen = {
+                                    selectedCollection = null
+                                    viewModel.play(track)
+                                    onOpenNowPlaying()
+                                },
+                                onToggle = { viewModel.togglePlayback(track) }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
-    if (nowPlayingOpen && playback.currentTrackId != null) {
-        NowPlayingScreen(
-            playback = playback,
-            onDismiss = { nowPlayingOpen = false },
-            onTogglePlayback = viewModel::toggleCurrentPlayback,
-            onPrevious = viewModel::skipToPrevious,
-            onNext = viewModel::skipToNext,
-            onSeekTo = viewModel::seekTo
+    selectedPlaylistId?.let { playlistId ->
+        val playlist = playlists.firstOrNull { it.id == playlistId }
+        Dialog(
+            onDismissRequest = { selectedPlaylistId = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                playlist?.name ?: "Playlist",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                selectedPlaylistTracks.size.toString() + " songs",
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        TextButton(onClick = { selectedPlaylistId = null }) { Text("Done") }
+                    }
+                    if (selectedPlaylistTracks.isEmpty()) {
+                        LibraryEmptyMessage("Add songs to this playlist from your library.")
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            items(selectedPlaylistTracks, key = { it.id }) { track ->
+                                TrackRow(
+                                    track = track,
+                                    playback = playback,
+                                    playlists = playlists,
+                                    removeFromPlaylistId = playlistId,
+                                    onFavorite = { viewModel.toggleFavorite(track) },
+                                    onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
+                                    onRemoveFromPlaylist = {
+                                        viewModel.removeFromPlaylist(playlistId, track.id)
+                                    },
+                                    onOpen = {
+                                        selectedPlaylistId = null
+                                        viewModel.play(track)
+                                        onOpenNowPlaying()
+                                    },
+                                    onToggle = { viewModel.togglePlayback(track) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreatePlaylist) {
+        AlertDialog(
+            onDismissRequest = { showCreatePlaylist = false },
+            title = { Text("New playlist") },
+            text = {
+                OutlinedTextField(
+                    value = playlistNameDraft,
+                    onValueChange = { playlistNameDraft = it.take(80) },
+                    singleLine = true,
+                    label = { Text("Playlist name") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = playlistNameDraft.isNotBlank(),
+                    onClick = {
+                        viewModel.createPlaylist(playlistNameDraft) {
+                            showCreatePlaylist = false
+                            playlistNameDraft = ""
+                        }
+                    }
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePlaylist = false }) { Text("Cancel") }
+            }
         )
     }
 
-    if (youtubeExplorerOpen) {
-        youtubeMusicProvider?.let { provider ->
-            YouTubeMusicExplorer(
-                provider = provider,
-                onDismiss = { youtubeExplorerOpen = false }
-            )
-        }
+    editingPlaylist?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { editingPlaylist = null },
+            title = { Text("Rename playlist") },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it.take(80) },
+                    singleLine = true,
+                    label = { Text("Playlist name") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renameDraft.isNotBlank(),
+                    onClick = {
+                        viewModel.renamePlaylist(playlist.id, renameDraft)
+                        editingPlaylist = null
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingPlaylist = null }) { Text("Cancel") }
+            }
+        )
     }
+
 }
 
 @Composable
-private fun TrackRow(
+internal fun TrackRow(
     track: Track,
     playback: PlaybackSnapshot,
+    playlists: List<MusicPlaylist>,
+    onFavorite: () -> Unit,
+    onAddToPlaylist: (String) -> Unit,
+    removeFromPlaylistId: String? = null,
+    onRemoveFromPlaylist: () -> Unit = {},
     onOpen: () -> Unit,
     onToggle: () -> Unit
 ) {
     val isCurrentTrack = playback.currentTrackId == track.id
     val isTrackPlaying = isCurrentTrack && playback.isPlaying
     val isTrackBuffering = isCurrentTrack && playback.isBuffering
+    var actionsExpanded by remember(track.id, removeFromPlaylistId) { mutableStateOf(false) }
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -422,26 +759,77 @@ private fun TrackRow(
                 }
             }
 
+            Box {
+                IconButton(
+                    onClick = { actionsExpanded = true },
+                    modifier = Modifier.size(34.dp)
+                        .semantics { contentDescription = "Actions for " + track.title }
+                ) {
+                    Text("⋮", color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp)
+                }
+                DropdownMenu(
+                    expanded = actionsExpanded,
+                    onDismissRequest = { actionsExpanded = false }
+                ) {
+                    if (track.isLocal) {
+                        DropdownMenuItem(
+                            text = { Text(if (track.isFavorite) "Remove from favorites" else "Add to favorites") },
+                            onClick = {
+                                actionsExpanded = false
+                                onFavorite()
+                            }
+                        )
+                    }
+                    if (removeFromPlaylistId != null) {
+                        DropdownMenuItem(
+                            text = { Text("Remove from this playlist") },
+                            onClick = {
+                                actionsExpanded = false
+                                onRemoveFromPlaylist()
+                            }
+                        )
+                    }
+                    if (playlists.isEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("Create a playlist first") },
+                            enabled = false,
+                            onClick = {}
+                        )
+                    } else {
+                        playlists.forEach { playlist ->
+                            DropdownMenuItem(
+                                text = { Text("Add to " + playlist.name) },
+                                onClick = {
+                                    actionsExpanded = false
+                                    onAddToPlaylist(playlist.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
             IconButton(
                 onClick = onToggle,
                 modifier = Modifier
                     .size(42.dp)
                     .semantics {
                         contentDescription = if (isTrackPlaying || isTrackBuffering) {
-                            "Pause ${track.title}"
+                            "Pause " + track.title
                         } else {
-                            "Play ${track.title}"
+                            "Play " + track.title
                         }
                     }
             ) {
-                if (isTrackBuffering) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                } else {
+                Box(contentAlignment = Alignment.Center) {
+                    if (isTrackBuffering) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(34.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
                     Text(
-                        text = if (isTrackPlaying) "\u275A\u275A" else "\u25B6",
+                        text = if (isTrackPlaying || isTrackBuffering) "\u275A\u275A" else "\u25B6",
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold
@@ -453,7 +841,237 @@ private fun TrackRow(
 }
 
 @Composable
-private fun MiniPlayer(
+private fun LibraryCollectionRow(
+    collection: LibraryCollection,
+    onClick: () -> Unit
+) {
+    val sample = collection.tracks.firstOrNull()
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TrackArtwork(
+                artworkUri = sample?.artworkUri,
+                sourceUri = sample?.playbackUri,
+                description = collection.title + " artwork",
+                modifier = Modifier.size(52.dp)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp)
+            ) {
+                Text(
+                    collection.title,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    collection.subtitle,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                collection.tracks.size.toString(),
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistRow(
+    playlist: MusicPlaylist,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuExpanded by remember(playlist.id) { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 22.sp)
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onOpen)
+                    .padding(start = 12.dp)
+            ) {
+                Text(
+                    playlist.name,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "Your playlist",
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    fontSize = 12.sp
+                )
+            }
+            TextButton(onClick = onOpen) { Text("Open") }
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Text("⋮", color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp)
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        onClick = {
+                            menuExpanded = false
+                            onRename()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryEmptyMessage(message: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            message,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+    }
+}
+
+private fun buildLibraryCollections(
+    tracks: List<Track>,
+    section: LibrarySection
+): List<LibraryCollection> {
+    val collections = when (section) {
+        LibrarySection.ARTISTS -> tracks
+            .groupBy { it.artist.ifBlank { "Unknown artist" } }
+            .map { (artist, songs) ->
+                LibraryCollection(
+                    title = artist,
+                    subtitle = songs.size.toString() + " songs",
+                    tracks = songs
+                )
+            }
+
+        LibrarySection.ALBUMS -> tracks
+            .filter { !it.album.isNullOrBlank() }
+            .groupBy { it.album.orEmpty() + "\u0000" + it.artist }
+            .values
+            .map { songs ->
+                val first = songs.first()
+                LibraryCollection(
+                    title = first.album.orEmpty(),
+                    subtitle = first.artist,
+                    tracks = songs
+                )
+            }
+
+        LibrarySection.FOLDERS -> tracks
+            .groupBy { it.folderName?.takeIf(String::isNotBlank) ?: "Unknown folder" }
+            .map { (folder, songs) ->
+                LibraryCollection(
+                    title = folder,
+                    subtitle = songs.firstOrNull()?.relativePath ?: "Device folder",
+                    tracks = songs
+                )
+            }
+
+        LibrarySection.GENRES -> tracks
+            .filter { !it.genre.isNullOrBlank() }
+            .groupBy { it.genre.orEmpty() }
+            .map { (genre, songs) ->
+                LibraryCollection(
+                    title = genre,
+                    subtitle = songs.size.toString() + " songs",
+                    tracks = songs
+                )
+            }
+
+        LibrarySection.DUPLICATES -> tracks
+            .groupBy { (it.title.trim().lowercase() + "\u0000" + it.artist.trim().lowercase()) }
+            .filterValues { songs -> songs.size > 1 }
+            .values
+            .map { songs ->
+                val first = songs.first()
+                LibraryCollection(
+                    title = first.title,
+                    subtitle = songs.size.toString() + " matching files · " + first.artist,
+                    tracks = songs.sortedByDescending { it.dateAddedSeconds }
+                )
+            }
+
+        else -> emptyList()
+    }
+    return collections.sortedBy { it.title.lowercase() }
+}
+
+private fun List<Track>.sortedForLibrary(sort: LibrarySort): List<Track> = when (sort) {
+    LibrarySort.TITLE_AZ -> sortedBy { it.title.lowercase() }
+    LibrarySort.TITLE_ZA -> sortedByDescending { it.title.lowercase() }
+    LibrarySort.ARTIST -> sortedWith(
+        compareBy<Track> { it.artist.lowercase() }.thenBy { it.title.lowercase() }
+    )
+    LibrarySort.RECENTLY_PLAYED -> sortedByDescending { it.lastPlayedAtEpochMs ?: 0L }
+    LibrarySort.RECENTLY_ADDED -> sortedByDescending { it.dateAddedSeconds }
+    LibrarySort.DURATION -> sortedByDescending { it.durationMs ?: 0L }
+    LibrarySort.MOST_PLAYED -> sortedWith(
+        compareByDescending<Track> { it.playCount }
+            .thenByDescending { it.lastPlayedAtEpochMs ?: 0L }
+            .thenBy { it.title.lowercase() }
+    )
+}
+
+@Composable
+internal fun MiniPlayer(
     playback: PlaybackSnapshot,
     onOpen: () -> Unit,
     onTogglePlayback: () -> Unit
@@ -506,11 +1124,12 @@ private fun MiniPlayer(
                     }
                 }
             ) {
-                if (playback.isBuffering) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                } else {
+                Box(contentAlignment = Alignment.Center) {
+                    if (playback.isBuffering) {
+                        CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp)
+                    }
                     Text(
-                        if (playback.isPlaying) "\u275A\u275A" else "\u25B6",
+                        if (playback.isPlaying || playback.isBuffering) "\u275A\u275A" else "\u25B6",
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 20.sp
                     )

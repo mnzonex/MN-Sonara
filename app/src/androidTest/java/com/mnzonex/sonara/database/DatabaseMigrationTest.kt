@@ -1,0 +1,129 @@
+package com.mnzonex.sonara.database
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import com.mnzonex.sonara.core.database.SonaraDatabase
+
+@RunWith(AndroidJUnit4::class)
+class DatabaseMigrationTest {
+    @get:Rule
+    val helper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        SonaraDatabase::class.java
+    )
+
+    @Test
+    fun migration1To2PreservesExistingTracksAndAddsLibraryDefaults() {
+        val oldDatabase = helper.createDatabase(TEST_DATABASE, 1)
+        oldDatabase.execSQL(
+            """
+            INSERT INTO local_tracks (
+                mediaStoreId, title, artist, album, durationMs,
+                artworkUri, playbackUri, dateModifiedSeconds
+            ) VALUES (
+                'legacy-track-1', 'Legacy Song', 'Legacy Artist', 'Legacy Album',
+                185000, NULL, 'content://media/external/audio/media/1', 1700000000
+            )
+            """.trimIndent()
+        )
+        oldDatabase.close()
+
+        val migrated = helper.runMigrationsAndValidate(
+            TEST_DATABASE,
+            2,
+            true,
+            SonaraDatabase.MIGRATION_1_2
+        )
+
+        migrated.query(
+            """
+            SELECT mediaStoreId, title, artist, album, durationMs,
+                   playbackUri, dateModifiedSeconds, sizeBytes,
+                   dateAddedSeconds, isFavorite, playCount, folderName,
+                   lastPlayedAtEpochMs
+            FROM local_tracks
+            WHERE mediaStoreId = 'legacy-track-1'
+            """.trimIndent()
+        ).use { cursor ->
+            assertTrue("Legacy track should survive migration", cursor.moveToFirst())
+            assertEquals("legacy-track-1", cursor.getString(0))
+            assertEquals("Legacy Song", cursor.getString(1))
+            assertEquals("Legacy Artist", cursor.getString(2))
+            assertEquals("Legacy Album", cursor.getString(3))
+            assertEquals(185000L, cursor.getLong(4))
+            assertEquals("content://media/external/audio/media/1", cursor.getString(5))
+            assertEquals(1700000000L, cursor.getLong(6))
+            assertEquals(0L, cursor.getLong(7))
+            assertEquals(0L, cursor.getLong(8))
+            assertEquals(0L, cursor.getLong(9))
+            assertEquals(0L, cursor.getLong(10))
+            assertTrue(cursor.isNull(11))
+            assertTrue(cursor.isNull(12))
+            assertFalse(cursor.isNull(0))
+        }
+
+        migrated.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('playlists', 'playlist_tracks', 'play_history')"
+        ).use { cursor ->
+            val tables = buildSet {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+            assertEquals(setOf("playlists", "playlist_tracks", "play_history"), tables)
+        }
+
+        migrated.close()
+    }
+
+    @Test
+    fun migration2To3AddsRemoteTrackMetadataWithoutDroppingExistingPlaylistEntries() {
+        val oldDatabase = helper.createDatabase(TEST_DATABASE_V2, 2)
+        oldDatabase.execSQL(
+            """
+            INSERT INTO playlists (playlistId, name, createdAtEpochMs, updatedAtEpochMs)
+            VALUES ('legacy-playlist', 'Legacy playlist', 100, 100)
+            """.trimIndent()
+        )
+        oldDatabase.execSQL(
+            """
+            INSERT INTO playlist_tracks (playlistId, mediaStoreId, position, addedAtEpochMs)
+            VALUES ('legacy-playlist', 'legacy-local-track', 0, 200)
+            """.trimIndent()
+        )
+        oldDatabase.close()
+
+        val migrated = helper.runMigrationsAndValidate(
+            TEST_DATABASE_V2,
+            3,
+            true,
+            SonaraDatabase.MIGRATION_2_3
+        )
+
+        migrated.query(
+            """
+            SELECT mediaStoreId, title, artist, sourceId, playbackUri, isLocal
+            FROM playlist_tracks
+            WHERE playlistId = 'legacy-playlist'
+            """.trimIndent()
+        ).use { cursor ->
+            assertTrue("Existing playlist entry should survive", cursor.moveToFirst())
+            assertEquals("legacy-local-track", cursor.getString(0))
+            assertTrue(cursor.isNull(1))
+            assertTrue(cursor.isNull(2))
+            assertTrue(cursor.isNull(3))
+            assertTrue(cursor.isNull(4))
+            assertTrue(cursor.isNull(5))
+        }
+    }
+
+    private companion object {
+        const val TEST_DATABASE = "sonara-migration-test"
+        const val TEST_DATABASE_V2 = "sonara-migration-v2-test"
+    }
+}

@@ -12,5 +12,15 @@ fun LocalTrackEntity.toDomain(): Track = Track(
     durationMs = durationMs,
     sourceId = "local",
     isLocal = true,
-    playbackUri = playbackUri
+    playbackUri = playbackUri,
+    folderName = folderName,
+    relativePath = relativePath,
+    fileName = displayName,
+    mimeType = mimeType,
+    sizeBytes = sizeBytes,
+    dateAddedSeconds = dateAddedSeconds,
+    genre = genre,
+    isFavorite = isFavorite,
+    playCount = playCount,
+    lastPlayedAtEpochMs = lastPlayedAtEpochMs
 )

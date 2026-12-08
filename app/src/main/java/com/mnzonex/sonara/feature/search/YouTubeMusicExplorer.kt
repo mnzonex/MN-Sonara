@@ -1,7 +1,7 @@
 package com.mnzonex.sonara.feature.search
 
-import android.content.Intent
-import android.net.Uri
+import android.content.Context
+import androidx.core.content.edit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,13 +25,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,17 +47,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.mnzonex.sonara.source.youtube.YouTubeMusicCatalogProvider
 import com.mnzonex.sonara.source.youtube.model.AlbumItem
 import com.mnzonex.sonara.source.youtube.model.AlbumPage
 import com.mnzonex.sonara.source.youtube.model.ArtistItem
 import com.mnzonex.sonara.source.youtube.model.ArtistPage
+import com.mnzonex.sonara.source.youtube.model.Category
 import com.mnzonex.sonara.source.youtube.model.MusicItem
 import com.mnzonex.sonara.source.youtube.model.PlaylistItem
 import com.mnzonex.sonara.source.youtube.model.PlaylistPage
@@ -65,11 +74,9 @@ import com.mnzonex.sonara.source.youtube.model.SearchFilter
 import com.mnzonex.sonara.source.youtube.model.SearchPage
 import com.mnzonex.sonara.source.youtube.model.Song
 import com.mnzonex.sonara.source.youtube.model.Suggestions
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
-private val YOUTUBE_FILTERS = listOf(
+private const val RECENT_SEPARATOR = "\u001F"
+private val SEARCH_FILTERS = listOf(
     SearchFilter.All,
     SearchFilter.Songs,
     SearchFilter.Albums,
@@ -81,83 +88,175 @@ private val YOUTUBE_FILTERS = listOf(
 @Composable
 fun YouTubeMusicExplorer(
     provider: YouTubeMusicCatalogProvider,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onPlayTracks: (List<Song>, Int) -> Unit,
+    initialQuery: String = "",
+    initialItem: MusicItem? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
+    val preferences = remember(context) {
+        context.getSharedPreferences("sonara_search_history", Context.MODE_PRIVATE)
+    }
 
-    var query by remember { mutableStateOf("") }
-    var activeQuery by remember { mutableStateOf<String?>(null) }
+    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
+    var submittedQuery by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(SearchFilter.All) }
-    var searchPage by remember { mutableStateOf<SearchPage?>(null) }
     var suggestions by remember { mutableStateOf(Suggestions()) }
-    var searching by remember { mutableStateOf(false) }
-    var searchError by remember { mutableStateOf<String?>(null) }
+    var suggestionsLoading by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<SearchPage?>(null) }
+    var resultsLoading by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+    var searchGeneration by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var recent by remember {
+        mutableStateOf(
+            preferences.getString("recent", "").orEmpty()
+                .split(RECENT_SEPARATOR)
+                .filter(String::isNotBlank)
+                .distinct()
+                .take(10)
+        )
+    }
 
-    var selectedItem by remember { mutableStateOf<MusicItem?>(null) }
+    var selectedItem by remember(initialItem) { mutableStateOf<MusicItem?>(initialItem) }
     var albumPage by remember { mutableStateOf<AlbumPage?>(null) }
     var artistPage by remember { mutableStateOf<ArtistPage?>(null) }
     var playlistPage by remember { mutableStateOf<PlaylistPage?>(null) }
     var detailLoading by remember { mutableStateOf(false) }
-    var detailError by remember { mutableStateOf<String?>(null) }
+    var detailError by remember { mutableStateOf(false) }
+    var playError by remember { mutableStateOf<String?>(null) }
 
-    var lyricsText by remember { mutableStateOf<String?>(null) }
-    var lyricsSource by remember { mutableStateOf<String?>(null) }
-    var lyricsLoading by remember { mutableStateOf(false) }
-    var lyricsError by remember { mutableStateOf<String?>(null) }
-
-    fun submitSearch(text: String, selectedFilter: SearchFilter = filter) {
-        val cleaned = text.trim()
-        if (cleaned.isEmpty()) return
-        activeQuery = cleaned
-        searching = true
-        searchError = null
-        searchPage = null
-        scope.launch {
-            try {
-                searchPage = provider.searchPage(cleaned, selectedFilter)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                searchError = "YouTube Music search is unavailable. Check your connection and try again."
-            } finally {
-                searching = false
-            }
-        }
+    fun hideKeyboard() {
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
     }
 
-    fun resetDetail() {
+    fun saveRecent(value: String) {
+        val clean = value.trim()
+        if (clean.isBlank()) return
+        recent = (listOf(clean) + recent.filterNot { it.equals(clean, true) }).take(10)
+        preferences.edit { putString("recent", recent.joinToString(RECENT_SEPARATOR)) }
+    }
+
+    fun forgetRecent(value: String) {
+        recent = recent.filterNot { it == value }
+        preferences.edit { putString("recent", recent.joinToString(RECENT_SEPARATOR)) }
+    }
+
+    fun clearDetail() {
         selectedItem = null
         albumPage = null
         artistPage = null
         playlistPage = null
         detailLoading = false
-        detailError = null
-        lyricsText = null
-        lyricsSource = null
-        lyricsLoading = false
-        lyricsError = null
+        detailError = false
+        playError = null
+    }
+
+    fun playSongs(songs: List<Song>, selectedIndex: Int = 0) {
+        if (songs.isEmpty()) {
+            playError = "There are no playable songs in this section."
+            return
+        }
+        hideKeyboard()
+        saveRecent(query)
+        onPlayTracks(songs, selectedIndex.coerceIn(songs.indices))
+        onDismiss()
+    }
+
+    fun submitSearch(value: String, selectedFilter: SearchFilter = filter) {
+        val clean = value.trim()
+        if (clean.isBlank()) return
+        query = clean
+        filter = selectedFilter
+        submittedQuery = clean
+        searchError = false
+        results = null
+        searchGeneration += 1
+        val generation = searchGeneration
+        searchJob?.cancel()
+        hideKeyboard()
+        saveRecent(clean)
+        searchJob = scope.launch {
+            resultsLoading = true
+            try {
+                val page = provider.searchPage(clean, selectedFilter)
+                if (searchGeneration == generation) {
+                    results = page
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (searchGeneration == generation) {
+                    searchError = true
+                }
+            } finally {
+                if (searchGeneration == generation) {
+                    resultsLoading = false
+                }
+            }
+        }
     }
 
     fun selectItem(item: MusicItem) {
-        resetDetail()
-        selectedItem = item
         when (item) {
-            is Song -> Unit
-            is AlbumItem, is ArtistItem, is PlaylistItem -> {
+            is Song -> playSongs(listOf(item))
+            is AlbumItem -> {
+                selectedItem = item
+                albumPage = null
+                artistPage = null
+                playlistPage = null
+                detailError = false
                 detailLoading = true
                 scope.launch {
                     try {
-                        when (item) {
-                            is AlbumItem -> albumPage = provider.album(item.id)
-                            is ArtistItem -> artistPage = provider.artist(item.id)
-                            is PlaylistItem -> playlistPage = provider.playlist(item.id)
-                            is Song -> Unit
-                        }
+                        albumPage = provider.album(item.id)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        detailError = "This page could not be loaded. Please try again."
+                        detailError = true
+                    } finally {
+                        detailLoading = false
+                    }
+                }
+            }
+            is ArtistItem -> {
+                selectedItem = item
+                albumPage = null
+                artistPage = null
+                playlistPage = null
+                detailError = false
+                detailLoading = true
+                scope.launch {
+                    try {
+                        artistPage = provider.artist(item.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        detailError = true
+                    } finally {
+                        detailLoading = false
+                    }
+                }
+            }
+            is PlaylistItem -> {
+                selectedItem = item
+                albumPage = null
+                artistPage = null
+                playlistPage = null
+                detailError = false
+                detailLoading = true
+                scope.launch {
+                    try {
+                        playlistPage = provider.playlist(item.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        detailError = true
                     } finally {
                         detailLoading = false
                     }
@@ -166,236 +265,344 @@ fun YouTubeMusicExplorer(
         }
     }
 
-    fun fetchLyrics(song: Song) {
-        lyricsLoading = true
-        lyricsError = null
-        lyricsText = null
-        lyricsSource = null
-        scope.launch {
-            try {
-                val next = provider.next(song.id)
-                val browseId = next.lyricsBrowseId
-                    ?: throw IllegalStateException("Lyrics are not available for this track.")
-                val result = provider.lyrics(browseId)
-                    ?: throw IllegalStateException("No lyrics were returned.")
-                lyricsText = result.first
-                lyricsSource = result.second?.takeIf(String::isNotBlank) ?: "YouTube Music"
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                lyricsError = "Lyrics are not available right now. Please try again later."
-            } finally {
-                lyricsLoading = false
+    LaunchedEffect(query, selectedItem, submittedQuery, filter) {
+        if (selectedItem != null || submittedQuery != null || query.isBlank()) {
+            suggestions = Suggestions()
+            suggestionsLoading = false
+            return@LaunchedEffect
+        }
+
+        delay(120L)
+        suggestionsLoading = true
+        try {
+            suggestions = provider.suggestions(query.trim())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            suggestions = Suggestions()
+        } finally {
+            suggestionsLoading = false
+        }
+
+        delay(380L)
+        provider.prefetch(query.trim(), filter)
+    }
+
+    LaunchedEffect(initialItem) {
+        initialItem?.let(::selectItem)
+    }
+
+    LaunchedEffect(Unit) {
+        if (initialItem == null) {
+            delay(90L)
+            runCatching {
+                searchFocusRequester.requestFocus()
+                keyboard?.show()
             }
         }
     }
 
-    fun openSongInYouTubeMusic(song: Song) {
-        val uri = Uri.parse("https://music.youtube.com/watch").buildUpon()
-            .appendQueryParameter("v", song.id)
-            .build()
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        }.onFailure {
-            searchError = "No app or browser is available to open YouTube Music."
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank()) submitSearch(initialQuery)
+    }
+
+    BackHandler(enabled = true) {
+        if (selectedItem != null) {
+            clearDetail()
+        } else {
+            onDismiss()
         }
     }
 
-    BackHandler(enabled = selectedItem != null) {
-        resetDetail()
-    }
-
-    LaunchedEffect(query, selectedItem, activeQuery) {
-        if (selectedItem != null || activeQuery != null || query.trim().length < 2) {
-            suggestions = Suggestions()
-            return@LaunchedEffect
-        }
-        delay(420L)
-        suggestions = try {
-            provider.suggestions(query.trim())
-        } catch (_: Exception) {
-            Suggestions()
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = selectedItem?.title ?: "Discover music",
-                        modifier = Modifier.weight(1f),
+                        text = selectedItem?.title ?: "Search",
                         color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 22.sp,
+                        fontSize = 23.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    TextButton(
-                        onClick = {
-                            if (selectedItem != null) resetDetail() else onDismiss()
-                        }
-                    ) {
-                        Text(if (selectedItem != null) "Back" else "Close")
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                if (selectedItem == null) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = {
-                            query = it
-                            activeQuery = null
-                            searchPage = null
-                            searchError = null
+                    Text(
+                        text = when {
+                            selectedItem != null -> "MUSIC DETAILS"
+                            submittedQuery != null -> "SEARCH RESULTS"
+                            else -> "FIND SOMETHING TO PLAY"
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Search songs, artists and albums") },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { submitSearch(query) }),
-                        trailingIcon = {
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.35.sp
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        if (selectedItem != null) clearDetail() else onDismiss()
+                    }
+                ) {
+                    Text(if (selectedItem != null) "Back" else "Close")
+                }
+            }
+
+            Spacer(Modifier.height(13.dp))
+
+            if (selectedItem == null) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        submittedQuery = null
+                        searchJob?.cancel()
+                        resultsLoading = false
+                        results = null
+                        searchError = false
+                    },
+                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
+                    shape = RoundedCornerShape(25.dp),
+                    singleLine = true,
+                    placeholder = { Text("Songs, artists, albums and more") },
+                    leadingIcon = {
+                        Text("⌕", color = MaterialTheme.colorScheme.primary, fontSize = 25.sp)
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submitSearch(query) }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    ),
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (query.isNotBlank()) {
+                                TextButton(onClick = {
+                                    query = ""
+                                    submittedQuery = null
+                                    results = null
+                                }) { Text("×") }
+                            }
                             TextButton(
                                 onClick = { submitSearch(query) },
                                 enabled = query.isNotBlank()
                             ) {
-                                Text("Search")
-                            }
-                        }
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    if (activeQuery != null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            YOUTUBE_FILTERS.forEach { option ->
-                                FilterChip(
-                                    selected = filter == option,
-                                    onClick = {
-                                        filter = option
-                                        submitSearch(activeQuery.orEmpty(), option)
-                                    },
-                                    label = { Text(option.label()) }
-                                )
+                                Text("SEARCH", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
+                )
 
-                    when {
-                        searching -> CenterMessage("Searching YouTube Music…", loading = true)
-                        searchError != null -> CenterMessage(
-                            searchError.orEmpty(),
-                            action = { submitSearch(activeQuery ?: query) }
-                        )
-                        activeQuery != null && searchPage != null -> {
-                            val results = remember(searchPage) {
-                                buildList {
-                                    searchPage?.top?.let(::add)
-                                    searchPage?.shelves?.forEach { shelf -> addAll(shelf.items) }
-                                }.distinctBy { it.id }
-                            }
-                            if (results.isEmpty()) {
-                                CenterMessage("No matching music was found.")
-                            } else {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    items(results, key = { it.id }) { item ->
-                                        YouTubeMusicItemRow(item) { selectItem(item) }
-                                    }
+                Spacer(Modifier.height(8.dp))
+
+                if (submittedQuery != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        SEARCH_FILTERS.forEach { option ->
+                            FilterChip(
+                                selected = filter == option,
+                                onClick = { submitSearch(submittedQuery.orEmpty(), option) },
+                                label = { Text(option.searchLabel()) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                when {
+                    resultsLoading -> SearchSkeletonRows()
+                    searchError -> CenterMessage(
+                        "Search is temporarily unavailable. Check your connection.",
+                        actionLabel = "Try again",
+                        action = { submitSearch(submittedQuery ?: query) }
+                    )
+                    submittedQuery != null -> {
+                        val page = results
+                        val rows = remember(page) {
+                            buildList {
+                                page?.top?.let(::add)
+                                page?.shelves?.forEach { addAll(it.items) }
+                            }.distinctBy { it.id }
+                        }
+                        if (rows.isEmpty()) {
+                            CenterMessage("No matching music was found.")
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                items(rows, key = { it.id }) { item ->
+                                    YouTubeMusicItemRow(item) { selectItem(item) }
                                 }
                             }
                         }
-                        query.trim().length >= 2 -> {
-                            val suggestionItems = suggestions.items
-                            if (suggestionItems.isEmpty() && suggestions.texts.isEmpty()) {
-                                CenterMessage("Keep typing to find songs, artists and albums.")
-                            } else {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    items(suggestionItems, key = { "suggest_" + it.id }) { item ->
-                                        YouTubeMusicItemRow(item) { selectItem(item) }
-                                    }
-                                    items(suggestions.texts, key = { "text_" + it }) { suggestion ->
-                                        TextButton(
-                                            onClick = {
-                                                query = suggestion
-                                                submitSearch(suggestion)
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-                                        ) {
+                    }
+                    query.isNotBlank() -> {
+                        val matchingRecent = recent.filter {
+                            it.contains(query.trim(), ignoreCase = true)
+                        }.take(3)
+                        val suggestionItems = suggestions.items
+                        if (suggestionsLoading && suggestionItems.isEmpty() && suggestions.texts.isEmpty()) {
+                            SearchSkeletonRows(rows = 4)
+                        } else if (
+                            matchingRecent.isEmpty() &&
+                            suggestionItems.isEmpty() &&
+                            suggestions.texts.isEmpty()
+                        ) {
+                            CenterMessage("No suggestions yet. Try another search.")
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                items(matchingRecent, key = { "recent:$it" }) { recentQuery ->
+                                    RecentSearchRow(
+                                        query = recentQuery,
+                                        onOpen = { submitSearch(recentQuery) },
+                                        onForget = { forgetRecent(recentQuery) }
+                                    )
+                                }
+                                items(suggestionItems, key = { "item:${it.id}" }) { item ->
+                                    YouTubeMusicItemRow(item) { selectItem(item) }
+                                }
+                                items(suggestions.texts.distinct(), key = { "text:$it" }) { text ->
+                                    TextButton(
+                                        onClick = { submitSearch(text) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("⌕", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
                                             Text(
-                                                suggestion,
-                                                modifier = Modifier.fillMaxWidth(),
-                                                color = MaterialTheme.colorScheme.onBackground
+                                                text,
+                                                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
+                                            Text("↗", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }
                             }
                         }
-                        else -> CenterMessage("Search YouTube Music for songs, albums, artists and playlists.")
                     }
-                } else {
-                    when {
-                        detailLoading -> CenterMessage("Loading music details…", loading = true)
-                        detailError != null -> CenterMessage(
-                            detailError.orEmpty(),
-                            action = { selectedItem?.let { selectItem(it) } }
-                        )
-                        selectedItem is Song -> {
-                            YouTubeSongDetail(
-                                song = selectedItem as Song,
-                                lyricsText = lyricsText,
-                                lyricsSource = lyricsSource,
-                                lyricsLoading = lyricsLoading,
-                                lyricsError = lyricsError,
-                                onOpen = { openSongInYouTubeMusic(selectedItem as Song) },
-                                onLoadLyrics = { fetchLyrics(selectedItem as Song) }
-                            )
-                        }
-                        albumPage != null -> YouTubeAlbumDetail(
-                            page = albumPage!!,
-                            onSong = ::selectItem,
-                            onArtist = { artist ->
-                                artist.id?.takeIf(String::isNotBlank)?.let { id ->
-                                    selectItem(ArtistItem(id, artist.name))
+                    recent.isNotEmpty() -> {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "RECENT SEARCHES",
+                                    modifier = Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.3.sp
+                                )
+                                TextButton(onClick = {
+                                    recent = emptyList()
+                                    preferences.edit { remove("recent") }
+                                }) { Text("Clear") }
+                            }
+                            LazyColumn(Modifier.fillMaxSize()) {
+                                items(recent, key = { "history:$it" }) { recentQuery ->
+                                    RecentSearchRow(
+                                        query = recentQuery,
+                                        onOpen = { submitSearch(recentQuery) },
+                                        onForget = { forgetRecent(recentQuery) }
+                                    )
                                 }
                             }
-                        )
-                        artistPage != null -> YouTubeArtistDetail(
-                            page = artistPage!!,
-                            onItem = ::selectItem
-                        )
-                        playlistPage != null -> YouTubePlaylistDetail(
-                            page = playlistPage!!,
-                            onSong = ::selectItem
-                        )
+                        }
                     }
+                    else -> CenterMessage("Start typing to find songs, artists and albums.")
+                }
+            } else {
+                when {
+                    detailLoading -> SearchSkeletonRows(rows = 4)
+                    detailError -> CenterMessage(
+                        "This page could not be loaded. Check your connection.",
+                        actionLabel = "Retry",
+                        action = { selectedItem?.let(::selectItem) }
+                    )
+                    albumPage != null -> AlbumDetail(
+                        page = albumPage!!,
+                        onPlayAll = { playSongs(albumPage!!.songs) },
+                        onSong = { song -> playSongs(albumPage!!.songs, albumPage!!.songs.indexOf(song).coerceAtLeast(0)) }
+                    )
+                    artistPage != null -> ArtistDetail(
+                        page = artistPage!!,
+                        onItem = ::selectItem,
+                        onPlay = { songs -> playSongs(songs) }
+                    )
+                    playlistPage != null -> PlaylistDetail(
+                        page = playlistPage!!,
+                        onPlayAll = { playSongs(playlistPage!!.songs) },
+                        onSong = { song -> playSongs(playlistPage!!.songs, playlistPage!!.songs.indexOf(song).coerceAtLeast(0)) }
+                    )
+                    else -> CenterMessage("No details are available for this item.")
+                }
+            }
+        }
+    }
+
+    playError?.let { error ->
+        AlertDialog(
+            onDismissRequest = { playError = null },
+            title = { Text("Could not play this music") },
+            text = { Text(error) },
+            confirmButton = {
+                TextButton(onClick = { playError = null }) { Text("OK") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SearchSkeletonRows(rows: Int = 7) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)
+    ) {
+        repeat(rows) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier.size(54.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {}
+                Column(
+                    modifier = Modifier.weight(1f).padding(start = 13.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(0.66f).height(12.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {}
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(0.4f).height(9.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    ) {}
                 }
             }
         }
@@ -405,214 +612,149 @@ fun YouTubeMusicExplorer(
 @Composable
 private fun CenterMessage(
     message: String,
-    loading: Boolean = false,
+    actionLabel: String? = null,
     action: (() -> Unit)? = null
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 26.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        if (loading) CircularProgressIndicator()
         Text(
-            text = message,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
-            fontSize = 14.sp
+            message,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.66f),
+            fontSize = 13.sp
         )
-        if (action != null) TextButton(onClick = action) { Text("Try again") }
+        if (action != null) {
+            TextButton(onClick = action) { Text(actionLabel ?: "Try again") }
+        }
     }
 }
 
 @Composable
-private fun YouTubeMusicItemRow(
-    item: MusicItem,
-    onClick: () -> Unit
+private fun RecentSearchRow(
+    query: String,
+    onOpen: () -> Unit,
+    onForget: () -> Unit
 ) {
-    val artist = item is ArtistItem
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+        modifier = Modifier.fillMaxWidth().height(49.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "◷",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 20.sp,
+            modifier = Modifier.padding(start = 8.dp, end = 13.dp)
+        )
+        Text(
+            query,
+            modifier = Modifier.weight(1f).clickable(onClick = onOpen),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        TextButton(onClick = onForget) {
+            Text("×", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 20.sp)
+        }
+    }
+}
+
+@Composable
+private fun YouTubeMusicItemRow(item: MusicItem, onClick: () -> Unit) {
+    val isArtist = item is ArtistItem
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (!item.thumbnail.isNullOrBlank()) {
-            AsyncImage(
-                model = item.thumbnail,
-                contentDescription = item.title + " artwork",
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(if (artist) CircleShape else RoundedCornerShape(10.dp)),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(if (artist) CircleShape else RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("♪", color = MaterialTheme.colorScheme.primary, fontSize = 25.sp)
+        Box(
+            modifier = Modifier.size(56.dp)
+                .clip(if (isArtist) CircleShape else RoundedCornerShape(11.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!item.thumbnail.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.thumbnail,
+                    contentDescription = item.title + " artwork",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 25.sp)
             }
         }
-
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f).padding(start = 13.dp, end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Text(
                 item.title,
                 color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.Medium,
                 fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                item.subtitleText(),
+                item.subtitleLine(),
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
         Text(
-            item.typeLabel(),
+            if (item is Song) "▶" else "›",
             color = MaterialTheme.colorScheme.primary,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 8.dp)
         )
     }
 }
 
 @Composable
-private fun YouTubeSongDetail(
-    song: Song,
-    lyricsText: String?,
-    lyricsSource: String?,
-    lyricsLoading: Boolean,
-    lyricsError: String?,
-    onOpen: () -> Unit,
-    onLoadLyrics: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(top = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (!song.thumbnail.isNullOrBlank()) {
-            AsyncImage(
-                model = song.thumbnail,
-                contentDescription = song.title + " artwork",
-                modifier = Modifier
-                    .size(176.dp)
-                    .clip(RoundedCornerShape(20.dp)),
-                contentScale = ContentScale.Crop
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            song.title,
-            color = MaterialTheme.colorScheme.onBackground,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            song.artistLine.ifBlank { "Unknown artist" },
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
-            fontSize = 14.sp
-        )
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = onOpen) { Text("Open in YouTube Music") }
-        TextButton(onClick = onLoadLyrics, enabled = !lyricsLoading) {
-            Text(if (lyricsLoading) "Finding lyrics…" else "Show lyrics")
-        }
-        when {
-            lyricsLoading -> CircularProgressIndicator(Modifier.size(22.dp))
-            lyricsError != null -> Text(
-                lyricsError,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.64f),
-                fontSize = 13.sp
-            )
-            lyricsText != null -> Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 8.dp)
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
-                    .padding(16.dp)
-            ) {
-                Text(
-                    "LYRICS · " + (lyricsSource ?: "YouTube Music"),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(10.dp))
-                LazyColumn(Modifier.fillMaxSize()) {
-                    item {
-                        Text(
-                            lyricsText,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 15.sp,
-                            lineHeight = 25.sp
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun YouTubeAlbumDetail(
+private fun AlbumDetail(
     page: AlbumPage,
-    onSong: (MusicItem) -> Unit,
-    onArtist: (com.mnzonex.sonara.source.youtube.model.ArtistRef) -> Unit
+    onPlayAll: () -> Unit,
+    onSong: (Song) -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            page.album.thumbnail?.let { image ->
-                AsyncImage(
-                    model = image,
-                    contentDescription = page.album.title + " artwork",
-                    modifier = Modifier.size(108.dp).clip(RoundedCornerShape(16.dp)),
-                    contentScale = ContentScale.Crop
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Column {
+            Artwork(page.album.thumbnail, Modifier.size(112.dp), rounded = true)
+            Column(
+                modifier = Modifier.weight(1f).padding(start = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
                 Text(
                     page.album.title,
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     listOfNotNull(page.album.artistLine.takeIf(String::isNotBlank), page.album.year)
                         .joinToString(" · "),
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
-                    fontSize = 13.sp
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
+                    fontSize = 12.sp
                 )
-                page.album.artists.forEach { artist ->
-                    TextButton(
-                        onClick = { onArtist(artist) },
-                        contentPadding = PaddingValues(0.dp)
-                    ) {
-                        Text("Open " + artist.name)
-                    }
-                }
+                Text("${page.songs.size} tracks", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            page.songs.size.toString() + " tracks",
-            color = MaterialTheme.colorScheme.primary,
-            fontSize = 12.sp
-        )
-        LazyColumn(Modifier.fillMaxSize()) {
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onPlayAll, enabled = page.songs.isNotEmpty(), shape = RoundedCornerShape(22.dp)) {
+            Text("▶  Play album")
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 30.dp)
+        ) {
             items(page.songs, key = { it.id }) { song ->
                 YouTubeMusicItemRow(song) { onSong(song) }
             }
@@ -621,22 +763,18 @@ private fun YouTubeAlbumDetail(
 }
 
 @Composable
-private fun YouTubeArtistDetail(
+private fun ArtistDetail(
     page: ArtistPage,
-    onItem: (MusicItem) -> Unit
+    onItem: (MusicItem) -> Unit,
+    onPlay: (List<Song>) -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            page.artist.thumbnail?.let { image ->
-                AsyncImage(
-                    model = image,
-                    contentDescription = page.artist.title + " image",
-                    modifier = Modifier.size(108.dp).clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Column {
+            Artwork(page.artist.thumbnail, Modifier.size(112.dp), rounded = false)
+            Column(
+                modifier = Modifier.weight(1f).padding(start = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
                 Text(
                     page.artist.title,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -644,30 +782,42 @@ private fun YouTubeArtistDetail(
                     fontWeight = FontWeight.SemiBold
                 )
                 page.subscribers?.let {
-                    Text(it, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f), fontSize = 12.sp)
+                    Text(it, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f), fontSize = 11.sp)
                 }
                 page.description?.takeIf(String::isNotBlank)?.let {
                     Text(
-                        it.take(180),
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                        fontSize = 12.sp,
+                        it,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
+                        fontSize = 11.sp,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        LazyColumn(Modifier.fillMaxSize()) {
+        Spacer(Modifier.height(12.dp))
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 28.dp)
+        ) {
             page.shelves.forEach { shelf ->
-                item(key = "section_" + shelf.title) {
+                item(key = "heading:${shelf.title}") {
                     Text(
                         shelf.title,
-                        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+                        modifier = Modifier.padding(top = 14.dp, bottom = 7.dp),
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+                if (shelf.items.all { it is Song }) {
+                    val songs = shelf.items.filterIsInstance<Song>()
+                    item(key = "play:${shelf.title}") {
+                        TextButton(
+                            onClick = { onPlay(songs) },
+                            enabled = songs.isNotEmpty()
+                        ) { Text("▶  Play songs") }
+                    }
                 }
                 items(shelf.items, key = { it.id }) { item ->
                     YouTubeMusicItemRow(item) { onItem(item) }
@@ -678,38 +828,42 @@ private fun YouTubeArtistDetail(
 }
 
 @Composable
-private fun YouTubePlaylistDetail(
+private fun PlaylistDetail(
     page: PlaylistPage,
-    onSong: (MusicItem) -> Unit
+    onPlayAll: () -> Unit,
+    onSong: (Song) -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            page.playlist.thumbnail?.let { image ->
-                AsyncImage(
-                    model = image,
-                    contentDescription = page.playlist.title + " artwork",
-                    modifier = Modifier.size(108.dp).clip(RoundedCornerShape(16.dp)),
-                    contentScale = ContentScale.Crop
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Column {
+            Artwork(page.playlist.thumbnail, Modifier.size(112.dp), rounded = true)
+            Column(
+                modifier = Modifier.weight(1f).padding(start = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
                 Text(
                     page.playlist.title,
                     color = MaterialTheme.colorScheme.onBackground,
                     fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 page.author?.let {
-                    Text(it, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f), fontSize = 12.sp)
+                    Text(it, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f), fontSize = 12.sp)
                 }
                 page.count?.let {
-                    Text(it, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f), fontSize = 12.sp)
+                    Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        LazyColumn(Modifier.fillMaxSize()) {
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onPlayAll, enabled = page.songs.isNotEmpty(), shape = RoundedCornerShape(22.dp)) {
+            Text("▶  Play playlist")
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 30.dp)
+        ) {
             items(page.songs, key = { it.id }) { song ->
                 YouTubeMusicItemRow(song) { onSong(song) }
             }
@@ -717,35 +871,49 @@ private fun YouTubePlaylistDetail(
     }
 }
 
-private fun MusicItem.subtitleText(): String = when (this) {
+@Composable
+private fun Artwork(
+    url: String?,
+    modifier: Modifier,
+    rounded: Boolean
+) {
+    Box(
+        modifier = modifier.clip(
+            if (rounded) RoundedCornerShape(17.dp) else CircleShape
+        ).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!url.isNullOrBlank()) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Text("♫", color = MaterialTheme.colorScheme.primary, fontSize = 35.sp)
+        }
+    }
+}
+
+private fun MusicItem.subtitleLine(): String = when (this) {
     is Song -> listOfNotNull(
         artistLine.ifBlank { null },
-        durationMs?.let(::formatDuration)
-    ).joinToString(" · ").ifBlank { if (isVideo) "Music video" else "Song" }
-    is AlbumItem -> listOfNotNull(artistLine.ifBlank { null }, year).joinToString(" · ").ifBlank { "Album" }
+        durationMs?.let { duration ->
+            val seconds = (duration / 1000).coerceAtLeast(0L)
+            "%d:%02d".format(seconds / 60, seconds % 60)
+        }
+    ).joinToString(" · ").ifBlank { "Song" }
+    is AlbumItem -> listOfNotNull(artistLine.takeIf(String::isNotBlank), year).joinToString(" · ").ifBlank { "Album" }
     is ArtistItem -> subtitle?.ifBlank { null } ?: "Artist"
     is PlaylistItem -> subtitle?.ifBlank { null } ?: "Playlist"
 }
 
-private fun MusicItem.typeLabel(): String = when (this) {
-    is Song -> if (isVideo) "VIDEO" else "SONG"
-    is AlbumItem -> if (isSingle) "SINGLE" else "ALBUM"
-    is ArtistItem -> "ARTIST"
-    is PlaylistItem -> "PLAYLIST"
-}
-
-private fun SearchFilter.label(): String = when (this) {
+private fun SearchFilter.searchLabel(): String = when (this) {
     SearchFilter.All -> "All"
     SearchFilter.Songs -> "Songs"
     SearchFilter.Albums -> "Albums"
     SearchFilter.Artists -> "Artists"
     SearchFilter.Playlists -> "Playlists"
     SearchFilter.Videos -> "Videos"
-}
-
-private fun formatDuration(durationMs: Long): String {
-    val totalSeconds = (durationMs / 1000).coerceAtLeast(0)
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%d:%02d".format(minutes, seconds)
 }

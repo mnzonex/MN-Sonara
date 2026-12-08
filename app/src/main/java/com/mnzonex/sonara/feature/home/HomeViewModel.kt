@@ -4,20 +4,27 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mnzonex.sonara.core.player.PlaybackController
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
+import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
+import com.mnzonex.sonara.domain.repository.LocalLibraryRepository
 import com.mnzonex.sonara.domain.repository.LocalMusicRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -30,21 +37,82 @@ data class HomeUiState(
 
 class HomeViewModel(
     private val localMusicRepository: LocalMusicRepository,
-    private val playbackController: PlaybackController
+    private val playbackController: PlaybackController,
+    private val localLibraryRepository: LocalLibraryRepository? = null,
+    private val loadAutoplayTracks: suspend (String) -> List<Track> = { emptyList() }
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
     val playbackState: StateFlow<PlaybackSnapshot> = playbackController.playbackState
 
+    private val emptyTracks = MutableStateFlow(emptyList<Track>())
+    val favoriteTracks: StateFlow<List<Track>> = localLibraryRepository
+        ?.observeFavorites()
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        ?: emptyTracks
+    val recentlyPlayedTracks: StateFlow<List<Track>> = localLibraryRepository
+        ?.observeRecentlyPlayed()
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        ?: emptyTracks
+    val mostPlayedTracks: StateFlow<List<Track>> = localLibraryRepository
+        ?.observeMostPlayed()
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        ?: emptyTracks
+    val playlists: StateFlow<List<MusicPlaylist>> = localLibraryRepository
+        ?.observePlaylists()
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        ?: MutableStateFlow(emptyList())
+
+    private var lastObservedPlaybackTrackId: String? = null
+    private var lastRecordedPlayingTrackId: String? = null
     private var scanJob: Job? = null
     private var scanRequested = false
     private var mediaObserverJob: Job? = null
+    private var lastRequestedQueue: List<Track> = emptyList()
+    private var lastRequestedIndex: Int = 0
+    private var autoQueueJob: Job? = null
+    private var autoQueueGeneration = 0L
+    private var autoQueueAnchorTrackId: String? = null
 
     init {
         viewModelScope.launch {
             localMusicRepository.observeLocalTracks().collect { tracks ->
                 _uiState.update { current -> current.copy(tracks = tracks) }
+                recordPlayingLocalTrackIfReady(playbackController.playbackState.value)
             }
+        }
+
+        viewModelScope.launch {
+            playbackController.playbackState.collect { snapshot ->
+                recordPlayingLocalTrackIfReady(snapshot)
+                maybeAppendYouTubeAutoplay(snapshot)
+            }
+        }
+    }
+
+    /**
+     * A notification/external playback event can arrive before MediaStore finishes loading.
+     * Retry when either playback state or the local library changes, and count one play per
+     * track transition (not once for every pause/resume state update).
+     */
+    private fun recordPlayingLocalTrackIfReady(snapshot: PlaybackSnapshot) {
+        val trackId = snapshot.currentTrackId
+        if (trackId != lastObservedPlaybackTrackId) {
+            lastObservedPlaybackTrackId = trackId
+            lastRecordedPlayingTrackId = null
+        }
+
+        if (trackId == null || !snapshot.isPlaying || trackId == lastRecordedPlayingTrackId) {
+            return
+        }
+
+        val isLocalTrack = _uiState.value.tracks.any { it.id == trackId && it.isLocal }
+        val repository = localLibraryRepository
+        if (!isLocalTrack || repository == null) return
+
+        lastRecordedPlayingTrackId = trackId
+        viewModelScope.launch {
+            runCatching { repository.recordLocalPlay(trackId) }
         }
     }
 
@@ -112,6 +180,14 @@ class HomeViewModel(
      * Coalesces refresh requests. If MediaStore changes while a scan is in progress,
      * one more scan is queued instead of silently dropping the change notification.
      */
+    fun refreshLibrary() {
+        if (_uiState.value.hasAudioAccess) {
+            refreshLocalLibrary()
+        } else {
+            onAudioAccessDenied()
+        }
+    }
+
     private fun refreshLocalLibrary() {
         scanRequested = true
         if (scanJob?.isActive == true) return
@@ -163,7 +239,122 @@ class HomeViewModel(
         job.start()
     }
 
+    private fun resetAutoQueueContinuation() {
+        autoQueueGeneration += 1L
+        autoQueueAnchorTrackId = null
+        autoQueueJob?.cancel()
+        autoQueueJob = null
+    }
+
+    /**
+     * Ask YouTube Music for the next related tracks while the current song still plays.
+     * The new tracks are appended to the existing Media3 timeline, not installed as a new queue.
+     * If the current item ends while the request is in flight, appendToQueue resumes at the first
+     * appended item automatically.
+     */
+    private suspend fun loadAutoplayTracksWithRetry(
+        videoId: String,
+        generation: Long
+    ): List<Track> {
+        var lastError: Exception? = null
+        repeat(MAX_AUTOPLAY_REQUEST_ATTEMPTS) { attempt ->
+            if (generation != autoQueueGeneration) return emptyList()
+            try {
+                val tracks = loadAutoplayTracks(videoId)
+                if (tracks.isNotEmpty()) return tracks
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                lastError = error
+            }
+
+            if (attempt < MAX_AUTOPLAY_REQUEST_ATTEMPTS - 1) {
+                delay(AUTOPLAY_RETRY_DELAY_MS)
+            }
+        }
+
+        lastError?.let { error ->
+            runCatching {
+                android.util.Log.w(
+                    "SonaraAutoplay",
+                    "Could not load related tracks for $videoId after retry.",
+                    error
+                )
+            }
+        }
+        return emptyList()
+    }
+
+    private fun maybeAppendYouTubeAutoplay(snapshot: PlaybackSnapshot) {
+        if (snapshot.repeatMode != 0) return
+        if (!snapshot.isPlaying && !snapshot.isBuffering && !snapshot.isEnded) return
+
+        val currentTrackId = snapshot.currentTrackId ?: return
+        val sourceUri = snapshot.sourceUri?.takeIf { it.startsWith("sonara://ytm/") } ?: return
+        if (snapshot.currentIndex < 0) return
+
+        val remaining = snapshot.queueSize - snapshot.currentIndex - 1
+        if (remaining > 1) return
+        // Let the selected track settle first; don't compete with its initial stream request.
+        if (!snapshot.isEnded && snapshot.positionMs < AUTOPLAY_PRELOAD_AFTER_MS) return
+        if (autoQueueAnchorTrackId == currentTrackId) return
+
+        val videoId = sourceUri.substringAfterLast('/').takeIf(String::isNotBlank) ?: return
+        autoQueueAnchorTrackId = currentTrackId
+        autoQueueJob?.cancel()
+        val generation = autoQueueGeneration
+
+        autoQueueJob = viewModelScope.launch {
+            try {
+                val candidates = loadAutoplayTracksWithRetry(videoId, generation)
+                if (generation != autoQueueGeneration || candidates.isEmpty()) return@launch
+
+                val knownIds = snapshot.queueTrackIds.toHashSet()
+                val additions = candidates.asSequence()
+                    .filter { track ->
+                        !track.isLocal &&
+                            track.sourceId == "youtube_music" &&
+                            track.playbackUri?.startsWith("sonara://ytm/") == true
+                    }
+                    .filterNot { track ->
+                        track.id == currentTrackId ||
+                            track.id in knownIds ||
+                            track.playbackUri?.substringAfterLast('/') == videoId
+                    }
+                    .distinctBy(Track::id)
+                    .take(MAX_AUTOPLAY_TRACKS)
+                    .toList()
+
+                if (additions.isEmpty() || generation != autoQueueGeneration) return@launch
+
+                lastRequestedQueue = (lastRequestedQueue + additions).distinctBy(Track::id)
+                playbackController.appendToQueue(additions) { error ->
+                    _uiState.update {
+                        it.copy(
+                            message = error.message?.takeIf(String::isNotBlank)
+                                ?: "The next songs could not be added. Your current music can continue."
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Autoplay is a convenience; a failed recommendation lookup must not stop playback.
+            }
+        }
+    }
+
     fun play(track: Track) {
+        resetAutoQueueContinuation()
+        if (
+            !track.isLocal &&
+            track.sourceId == "youtube_music" &&
+            track.playbackUri?.startsWith("sonara://ytm/") == true
+        ) {
+            playExternalQueue(listOf(track), 0)
+            return
+        }
+
         val tracks = _uiState.value.tracks
         val index = tracks.indexOfFirst { it.id == track.id }
         if (index < 0) {
@@ -175,9 +366,39 @@ class HomeViewModel(
         }
 
         _uiState.update { it.copy(message = null) }
+        lastRequestedQueue = tracks
+        lastRequestedIndex = index
         playbackController.playQueue(tracks, index) { error ->
             val friendlyMessage = error.message?.takeIf(String::isNotBlank)
                 ?: "This audio could not be played. Try another song."
+            _uiState.update { it.copy(message = friendlyMessage) }
+        }
+    }
+
+    /** Play a YouTube Music search result, album or playlist queue inside Sonara. */
+    fun playExternalQueue(tracks: List<Track>, selectedIndex: Int = 0) {
+        resetAutoQueueContinuation()
+        if (
+            tracks.isEmpty() ||
+            selectedIndex !in tracks.indices ||
+            tracks.any {
+                it.sourceId != "youtube_music" ||
+                    it.isLocal ||
+                    it.playbackUri?.startsWith("sonara://ytm/") != true
+            }
+        ) {
+            _uiState.update {
+                it.copy(message = "These YouTube Music tracks could not be added to the player.")
+            }
+            return
+        }
+
+        lastRequestedQueue = tracks
+        lastRequestedIndex = selectedIndex
+        _uiState.update { it.copy(message = null) }
+        playbackController.playQueue(tracks, selectedIndex) { error ->
+            val friendlyMessage = error.message?.takeIf(String::isNotBlank)
+                ?: "This audio could not be played. Try again."
             _uiState.update { it.copy(message = friendlyMessage) }
         }
     }
@@ -195,23 +416,114 @@ class HomeViewModel(
 
     fun toggleCurrentPlayback() {
         val current = playbackController.playbackState.value
-        val track = _uiState.value.tracks.firstOrNull { it.id == current.currentTrackId }
-        if (track != null && current.errorMessage != null) {
-            play(track)
-        } else {
-            playbackController.togglePlayback()
+        if (current.errorMessage != null) {
+            val queuedIndex = lastRequestedQueue.indexOfFirst { it.id == current.currentTrackId }
+            if (queuedIndex >= 0) {
+                play(lastRequestedQueue[queuedIndex])
+                return
+            }
+        }
+        playbackController.togglePlayback()
+    }
+
+    fun observePlaylistTracks(playlistId: String): Flow<List<Track>> =
+        localLibraryRepository?.observePlaylistTracks(playlistId) ?: flowOf(emptyList())
+
+    fun toggleFavorite(track: Track) {
+        val repository = localLibraryRepository ?: return
+        viewModelScope.launch {
+            runCatching {
+                repository.setFavorite(track.id, !track.isFavorite)
+            }.onFailure {
+                _uiState.update { state ->
+                    state.copy(message = "This favorite could not be saved. Please try again.")
+                }
+            }
+        }
+    }
+
+    fun createPlaylist(name: String, onCreated: (String) -> Unit = {}) {
+        val repository = localLibraryRepository ?: return
+        viewModelScope.launch {
+            runCatching { repository.createPlaylist(name) }
+                .onSuccess(onCreated)
+                .onFailure {
+                    _uiState.update { state ->
+                        state.copy(message = it.message ?: "The playlist could not be created.")
+                    }
+                }
+        }
+    }
+
+    fun renamePlaylist(playlistId: String, name: String) {
+        val repository = localLibraryRepository ?: return
+        viewModelScope.launch {
+            runCatching { repository.renamePlaylist(playlistId, name) }
+                .onFailure {
+                    _uiState.update { state ->
+                        state.copy(message = it.message ?: "The playlist could not be renamed.")
+                    }
+                }
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        val repository = localLibraryRepository ?: return
+        viewModelScope.launch {
+            runCatching { repository.deletePlaylist(playlistId) }
+                .onFailure {
+                    _uiState.update { state ->
+                        state.copy(message = it.message ?: "The playlist could not be deleted.")
+                    }
+                }
+        }
+    }
+
+    fun addToPlaylist(playlistId: String, track: Track) {
+        val repository = localLibraryRepository ?: return
+        viewModelScope.launch {
+            runCatching { repository.addTrackToPlaylist(playlistId, track) }
+                .onFailure {
+                    _uiState.update { state ->
+                        state.copy(message = it.message ?: "The song could not be added to this playlist.")
+                    }
+                }
+        }
+    }
+
+    fun removeFromPlaylist(playlistId: String, trackId: String) {
+        val repository = localLibraryRepository ?: return
+        viewModelScope.launch {
+            runCatching { repository.removeTrackFromPlaylist(playlistId, trackId) }
+                .onFailure {
+                    _uiState.update { state ->
+                        state.copy(message = it.message ?: "The song could not be removed from this playlist.")
+                    }
+                }
         }
     }
 
     fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+
+    fun toggleShuffle() = playbackController.toggleShuffle()
+
+    fun cycleRepeatMode() = playbackController.cycleRepeatMode()
 
     fun skipToNext() = playbackController.skipToNext()
 
     fun skipToPrevious() = playbackController.skipToPrevious()
 
     override fun onCleared() {
+        resetAutoQueueContinuation()
         onAppBackgrounded()
         playbackController.release()
         super.onCleared()
+    }
+
+    private companion object {
+        const val MAX_AUTOPLAY_TRACKS = 25
+        const val AUTOPLAY_PRELOAD_AFTER_MS = 8_000L
+        const val MAX_AUTOPLAY_REQUEST_ATTEMPTS = 2
+        const val AUTOPLAY_RETRY_DELAY_MS = 1_500L
     }
 }

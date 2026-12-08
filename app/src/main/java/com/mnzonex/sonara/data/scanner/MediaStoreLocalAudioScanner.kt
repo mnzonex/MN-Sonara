@@ -1,7 +1,6 @@
 package com.mnzonex.sonara.data.scanner
 
 import android.content.ContentUris
-import androidx.core.net.toUri
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
@@ -9,7 +8,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import androidx.core.net.toUri
 import com.mnzonex.sonara.core.database.LocalTrackEntity
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -20,40 +21,58 @@ import kotlinx.coroutines.withContext
 
 /**
  * Reads the device's indexed audio library from MediaStore.
- *
- * MediaStore is the Android system media index. Sonara stores metadata and content URIs only;
- * audio files are never copied into the app or uploaded to a server.
+ * Audio files stay on the device; Sonara stores metadata and content URIs only.
  */
 class MediaStoreLocalAudioScanner(context: Context) {
     private val resolver = context.applicationContext.contentResolver
 
+    private val volumeName: String
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.VOLUME_EXTERNAL
+        } else {
+            "external"
+        }
+
     private val audioCollection: Uri
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            MediaStore.Audio.Media.getContentUri(volumeName)
         } else {
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         }
 
     suspend fun scan(): List<LocalTrackEntity> = withContext(Dispatchers.IO) {
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.DATE_MODIFIED
-        )
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND " +
-            "${MediaStore.Audio.Media.DURATION} > 0 AND " +
-            "${MediaStore.Audio.Media.TITLE} IS NOT NULL"
+        val hasRelativePath = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val projection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.ALBUM_ID)
+            add(MediaStore.Audio.Media.DATE_MODIFIED)
+            add(MediaStore.Audio.Media.DISPLAY_NAME)
+            add(MediaStore.Audio.Media.MIME_TYPE)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.DATE_ADDED)
+            add(
+                if (hasRelativePath) {
+                    MediaStore.Audio.Media.RELATIVE_PATH
+                } else {
+                    MediaStore.Audio.Media.DATA
+                }
+            )
+        }
+        val selection = "\${MediaStore.Audio.Media.IS_MUSIC} != 0 AND " +
+            "\${MediaStore.Audio.Media.DURATION} > 0 AND " +
+            "\${MediaStore.Audio.Media.TITLE} IS NOT NULL"
 
+        val genreByAudioId = loadGenreMap()
         val cursor = resolver.query(
             audioCollection,
-            projection,
+            projection.toTypedArray(),
             selection,
             null,
-            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            "\${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
         ) ?: throw IllegalStateException("MediaStore returned no cursor for the audio library.")
 
         cursor.use { result ->
@@ -64,6 +83,14 @@ class MediaStoreLocalAudioScanner(context: Context) {
             val durationColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val albumIdColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val modifiedColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+            val displayNameColumn = result.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val mimeTypeColumn = result.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+            val sizeColumn = result.getColumnIndex(MediaStore.Audio.Media.SIZE)
+            val addedColumn = result.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
+            val locationColumn = result.getColumnIndex(
+                if (hasRelativePath) MediaStore.Audio.Media.RELATIVE_PATH
+                else MediaStore.Audio.Media.DATA
+            )
 
             buildList {
                 while (result.moveToNext()) {
@@ -76,6 +103,16 @@ class MediaStoreLocalAudioScanner(context: Context) {
                     val artworkUri = albumId.takeIf { it > 0L }?.let {
                         "content://media/external/audio/albumart/$it".toUri().toString()
                     }
+                    val location = locationColumn.takeIf { it >= 0 }
+                        ?.let { result.getString(it)?.cleanMetadata() }
+                    val relativePath = location.takeIf { hasRelativePath }
+                        ?.trim('/')
+                        ?.takeIf(String::isNotBlank)
+                    val folderName = if (hasRelativePath) {
+                        relativePath?.substringAfterLast('/')
+                    } else {
+                        location?.let { runCatching { File(it).parentFile?.name }.getOrNull() }
+                    }
 
                     add(
                         LocalTrackEntity(
@@ -86,13 +123,66 @@ class MediaStoreLocalAudioScanner(context: Context) {
                             durationMs = result.getLong(durationColumn),
                             artworkUri = artworkUri,
                             playbackUri = mediaUri.toString(),
-                            dateModifiedSeconds = result.getLong(modifiedColumn)
+                            dateModifiedSeconds = result.getLong(modifiedColumn),
+                            relativePath = relativePath,
+                            folderName = folderName?.cleanMetadata(),
+                            displayName = displayNameColumn
+                                .takeIf { it >= 0 }
+                                ?.let { result.getString(it)?.cleanMetadata() }
+                                ?: title,
+                            mimeType = mimeTypeColumn
+                                .takeIf { it >= 0 }
+                                ?.let { result.getString(it)?.cleanMetadata() },
+                            sizeBytes = sizeColumn.takeIf { it >= 0 }?.let(result::getLong) ?: 0L,
+                            dateAddedSeconds = addedColumn.takeIf { it >= 0 }?.let(result::getLong) ?: 0L,
+                            genre = genreByAudioId[mediaId]
                         )
                     )
                 }
             }
         }
     }
+
+    /**
+     * Genres are read from Android's indexed genre/member tables. Some libraries do not
+     * provide genre tags, so a failed or empty genre query never blocks the main scan.
+     */
+    private fun loadGenreMap(): Map<Long, String> = runCatching {
+        val genresUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Genres.getContentUri(volumeName)
+        } else {
+            MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI
+        }
+        val result = mutableMapOf<Long, String>()
+        resolver.query(
+            genresUri,
+            arrayOf(MediaStore.Audio.Genres._ID, MediaStore.Audio.Genres.NAME),
+            null,
+            null,
+            MediaStore.Audio.Genres.NAME
+        )?.use { genres ->
+            val idColumn = genres.getColumnIndexOrThrow(MediaStore.Audio.Genres._ID)
+            val nameColumn = genres.getColumnIndexOrThrow(MediaStore.Audio.Genres.NAME)
+            while (genres.moveToNext()) {
+                val genreId = genres.getLong(idColumn)
+                val name = genres.getString(nameColumn)?.cleanMetadata() ?: continue
+                val membersUri = MediaStore.Audio.Genres.Members.getContentUri(volumeName, genreId)
+                resolver.query(
+                    membersUri,
+                    arrayOf(MediaStore.Audio.Media._ID),
+                    null,
+                    null,
+                    null
+                )?.use { members ->
+                    val audioIdColumn = members.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    while (members.moveToNext()) {
+                        result.putIfAbsent(members.getLong(audioIdColumn), name)
+                    }
+                }
+            }
+        }
+        result
+    }.getOrDefault(emptyMap())
 
     /**
      * Emits a coalesced signal whenever Android's indexed audio library changes.
