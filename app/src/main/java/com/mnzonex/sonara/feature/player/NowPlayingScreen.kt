@@ -68,7 +68,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -337,22 +336,6 @@ fun NowPlayingScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
             AuroraBackdrop()
-            // Reuse the same cached cover artwork as a soft ambient layer behind the player.
-            // The image is blurred and toned down so text and controls remain readable.
-            TrackArtwork(
-                artworkUri = playback.artworkUri,
-                sourceUri = playback.sourceUri,
-                description = "Ambient album artwork",
-                modifier = Modifier.fillMaxSize()
-                    .graphicsLayer {
-                        alpha = 0.30f
-                        scaleX = 1.24f
-                        scaleY = 1.24f
-                    }
-                    .blur(38.dp),
-                shape = RoundedCornerShape(0.dp),
-                contentScale = ContentScale.Crop
-            )
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
