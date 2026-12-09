@@ -1092,7 +1092,7 @@ private fun PlaylistRow(
                 Box {
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(
-                            imageVector = Icons.Filled.MoreVert,
+                            painterResource(R.drawable.ph_dots_three_vertical),
                             contentDescription = "More actions",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(20.dp)
