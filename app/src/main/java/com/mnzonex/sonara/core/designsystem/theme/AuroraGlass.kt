@@ -20,7 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -46,33 +46,44 @@ fun AuroraBackdrop(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxSize()
             .background(scheme.background)
-            .drawWithContent {
-                drawContent()
+            .drawWithCache {
                 val violet = scheme.primary.copy(alpha = 0.13f)
                 val rose = scheme.secondary.copy(alpha = 0.085f)
                 val cyan = scheme.tertiary.copy(alpha = 0.065f)
-                drawRect(
-                    Brush.linearGradient(
-                        listOf(scheme.background, scheme.surface.copy(alpha = 0.36f), scheme.background),
-                        start = Offset.Zero,
-                        end = Offset(size.width, size.height)
-                    )
+                val backgroundBrush = Brush.linearGradient(
+                    listOf(scheme.background, scheme.surface.copy(alpha = 0.36f), scheme.background),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height)
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(violet, Color.Transparent)),
-                    radius = size.maxDimension * 0.72f,
-                    center = Offset(size.width * 0.10f, size.height * 0.08f)
+                val violetRadius = size.maxDimension * 0.72f
+                val violetCenter = Offset(size.width * 0.10f, size.height * 0.08f)
+                val violetBrush = Brush.radialGradient(
+                    listOf(violet, Color.Transparent),
+                    center = violetCenter,
+                    radius = violetRadius
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(rose, Color.Transparent)),
-                    radius = size.maxDimension * 0.58f,
-                    center = Offset(size.width * 0.96f, size.height * 0.43f)
+                val roseRadius = size.maxDimension * 0.58f
+                val roseCenter = Offset(size.width * 0.96f, size.height * 0.43f)
+                val roseBrush = Brush.radialGradient(
+                    listOf(rose, Color.Transparent),
+                    center = roseCenter,
+                    radius = roseRadius
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(cyan, Color.Transparent)),
-                    radius = size.maxDimension * 0.55f,
-                    center = Offset(size.width * 0.42f, size.height * 1.02f)
+                val cyanRadius = size.maxDimension * 0.55f
+                val cyanCenter = Offset(size.width * 0.42f, size.height * 1.02f)
+                val cyanBrush = Brush.radialGradient(
+                    listOf(cyan, Color.Transparent),
+                    center = cyanCenter,
+                    radius = cyanRadius
                 )
+
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(backgroundBrush)
+                    drawCircle(violetBrush, radius = violetRadius, center = violetCenter)
+                    drawCircle(roseBrush, radius = roseRadius, center = roseCenter)
+                    drawCircle(cyanBrush, radius = cyanRadius, center = cyanCenter)
+                }
             }
     )
 }
@@ -106,19 +117,26 @@ fun GlassPanel(
                     )
                 )
             )
-            .drawWithContent {
-                drawContent()
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = 0.105f),
-                        0.46f to Color.White.copy(alpha = 0.025f),
-                        1f to Color.Transparent,
-                        startY = 0f,
-                        endY = size.height * 0.58f
-                    ),
-                    size = Size(size.width, size.height * 0.58f),
-                    cornerRadius = CornerRadius(size.minDimension * 0.09f)
+            .drawWithCache {
+                val sheenEndY = size.height * 0.58f
+                val sheenBrush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.105f),
+                    0.46f to Color.White.copy(alpha = 0.025f),
+                    1f to Color.Transparent,
+                    startY = 0f,
+                    endY = sheenEndY
                 )
+                val sheenSize = Size(size.width, sheenEndY)
+                val sheenCornerRadius = CornerRadius(size.minDimension * 0.09f)
+
+                onDrawWithContent {
+                    drawContent()
+                    drawRoundRect(
+                        brush = sheenBrush,
+                        size = sheenSize,
+                        cornerRadius = sheenCornerRadius
+                    )
+                }
             }
             .border(
                 1.dp,
