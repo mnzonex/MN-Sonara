@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.mnzonex.sonara.core.player.PlaybackController
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
 import com.mnzonex.sonara.core.player.TrackPlaybackState
+import com.mnzonex.sonara.core.database.DownloadEntity
+import com.mnzonex.sonara.data.download.TrackDownloads
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.domain.repository.LocalLibraryRepository
@@ -13,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -47,6 +50,7 @@ class HomeViewModel(
     private val localMusicRepository: LocalMusicRepository,
     private val playbackController: PlaybackController,
     private val localLibraryRepository: LocalLibraryRepository? = null,
+    private val downloadsRepository: TrackDownloads? = null,
     private val loadAutoplayTracks: suspend (String) -> List<Track> = { emptyList() }
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -99,8 +103,28 @@ class HomeViewModel(
         ?.observeMostPlayed()
         ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
         ?: emptyTracks
-    val playlists: StateFlow<List<MusicPlaylist>> = localLibraryRepository
-        ?.observePlaylists()
+    val playlists: StateFlow<List<MusicPlaylist>> = (
+        localLibraryRepository?.observePlaylists() ?: flowOf(emptyList())
+    ).map { saved ->
+        listOf(
+            MusicPlaylist(
+                id = LIKED_SONGS_PLAYLIST_ID,
+                name = "Liked Songs",
+                createdAtEpochMs = 0L,
+                updatedAtEpochMs = 0L
+            )
+        ) + saved.filterNot { it.id == LIKED_SONGS_PLAYLIST_ID }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf(
+        MusicPlaylist(LIKED_SONGS_PLAYLIST_ID, "Liked Songs", 0L, 0L)
+    ))
+
+    val downloadedTracks: StateFlow<List<Track>> = downloadsRepository
+        ?.completedTracks
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        ?: emptyTracks
+
+    val downloadRecords: StateFlow<List<DownloadEntity>> = downloadsRepository
+        ?.all
         ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
         ?: MutableStateFlow(emptyList())
 
@@ -468,7 +492,53 @@ class HomeViewModel(
     }
 
     fun observePlaylistTracks(playlistId: String): Flow<List<Track>> =
-        localLibraryRepository?.observePlaylistTracks(playlistId) ?: flowOf(emptyList())
+        if (playlistId == LIKED_SONGS_PLAYLIST_ID) favoriteTracks
+        else localLibraryRepository?.observePlaylistTracks(playlistId) ?: flowOf(emptyList())
+
+    fun observeDownload(trackId: String): Flow<DownloadEntity?> =
+        downloadsRepository?.observe(trackId) ?: flowOf(null)
+
+    fun downloadTrack(track: Track) {
+        val repository = downloadsRepository ?: return
+        viewModelScope.launch {
+            runCatching { repository.enqueue(track) }
+                .onFailure { error ->
+                    _uiState.update { it.copy(message = error.message ?: "This song could not be downloaded.") }
+                }
+        }
+    }
+
+    fun downloadCurrentTrack() {
+        currentTrack()?.let(::downloadTrack)
+    }
+
+    fun removeDownload(trackId: String) {
+        val repository = downloadsRepository ?: return
+        viewModelScope.launch {
+            runCatching { repository.remove(trackId) }
+                .onFailure { error ->
+                    _uiState.update { it.copy(message = error.message ?: "The offline copy could not be removed.") }
+                }
+        }
+    }
+
+    fun toggleCurrentFavorite() {
+        val track = currentTrack() ?: return
+        val freshTrack = if (track.isLocal) {
+            _uiState.value.tracks.firstOrNull { it.id == track.id } ?: track
+        } else {
+            track.copy(isFavorite = favoriteTracks.value.any { it.id == track.id })
+        }
+        toggleFavorite(freshTrack)
+    }
+
+    private fun currentTrack(): Track? {
+        val id = playbackController.playbackState.value.currentTrackId ?: return null
+        return lastRequestedQueue.firstOrNull { it.id == id }
+            ?: _uiState.value.tracks.firstOrNull { it.id == id }
+            ?: favoriteTracks.value.firstOrNull { it.id == id }
+            ?: downloadedTracks.value.firstOrNull { it.id == id }
+    }
 
     fun toggleFavorite(track: Track) {
         val repository = localLibraryRepository ?: return
@@ -506,6 +576,7 @@ class HomeViewModel(
     }
 
     fun renamePlaylist(playlistId: String, name: String) {
+        if (playlistId == LIKED_SONGS_PLAYLIST_ID) return
         val repository = localLibraryRepository ?: return
         viewModelScope.launch {
             runCatching { repository.renamePlaylist(playlistId, name) }
@@ -518,6 +589,7 @@ class HomeViewModel(
     }
 
     fun deletePlaylist(playlistId: String) {
+        if (playlistId == LIKED_SONGS_PLAYLIST_ID) return
         val repository = localLibraryRepository ?: return
         viewModelScope.launch {
             runCatching { repository.deletePlaylist(playlistId) }
@@ -530,6 +602,10 @@ class HomeViewModel(
     }
 
     fun addToPlaylist(playlistId: String, track: Track) {
+        if (playlistId == LIKED_SONGS_PLAYLIST_ID) {
+            if (!track.isFavorite) toggleFavorite(track)
+            return
+        }
         val repository = localLibraryRepository ?: return
         viewModelScope.launch {
             runCatching { repository.addTrackToPlaylist(playlistId, track) }
@@ -542,6 +618,10 @@ class HomeViewModel(
     }
 
     fun removeFromPlaylist(playlistId: String, trackId: String) {
+        if (playlistId == LIKED_SONGS_PLAYLIST_ID) {
+            favoriteTracks.value.firstOrNull { it.id == trackId }?.let(::toggleFavorite)
+            return
+        }
         val repository = localLibraryRepository ?: return
         viewModelScope.launch {
             runCatching { repository.removeTrackFromPlaylist(playlistId, trackId) }
@@ -570,8 +650,9 @@ class HomeViewModel(
         super.onCleared()
     }
 
-    private companion object {
-        const val MAX_AUTOPLAY_TRACKS = 25
+    companion object {
+        const val LIKED_SONGS_PLAYLIST_ID = "sonara-liked-songs"
+        private const val MAX_AUTOPLAY_TRACKS = 25
         const val AUTOPLAY_PRELOAD_AFTER_MS = 8_000L
         const val MAX_AUTOPLAY_REQUEST_ATTEMPTS = 2
         const val AUTOPLAY_RETRY_DELAY_MS = 1_500L

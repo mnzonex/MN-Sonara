@@ -14,14 +14,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistTrackEntity::class,
         PlayHistoryEntity::class,
         SavedTrackEntity::class,
-        LyricsCacheEntity::class
+        LyricsCacheEntity::class,
+        DownloadEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class SonaraDatabase : RoomDatabase() {
     abstract fun localTrackDao(): LocalTrackDao
     abstract fun lyricsCacheDao(): LyricsCacheDao
+    abstract fun downloadDao(): DownloadDao
 
     companion object {
         internal val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -138,6 +140,32 @@ abstract class SonaraDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS downloads (
+                        trackId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        artist TEXT NOT NULL,
+                        album TEXT,
+                        artworkUri TEXT,
+                        durationMs INTEGER,
+                        sourceId TEXT NOT NULL,
+                        playbackUri TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        filePath TEXT,
+                        bytesDownloaded INTEGER NOT NULL,
+                        totalBytes INTEGER NOT NULL,
+                        updatedAtEpochMs INTEGER NOT NULL,
+                        error TEXT,
+                        PRIMARY KEY(trackId)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_downloads_state ON downloads(state)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_downloads_updatedAtEpochMs ON downloads(updatedAtEpochMs)")
+            }
+        }
+
         @Volatile private var instance: SonaraDatabase? = null
 
         fun getInstance(context: Context): SonaraDatabase {
@@ -147,7 +175,7 @@ abstract class SonaraDatabase : RoomDatabase() {
                     SonaraDatabase::class.java,
                     "sonara.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { instance = it }
             }

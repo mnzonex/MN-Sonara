@@ -338,34 +338,39 @@ private fun PlaylistLine(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "Personal playlist",
+                    if (playlist.id == HomeViewModel.LIKED_SONGS_PLAYLIST_ID) "Songs you heart appear here"
+                    else "Personal playlist",
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                     fontSize = 11.sp
                 )
             }
             TextButton(onClick = onOpen) { Text("Open") }
-            Box {
-                IconButton(onClick = { expanded = true }) {
-                    Icon(
-                        imageVector = Icons.Filled.MoreVert,
-                        contentDescription = "Playlist actions",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(21.dp)
-                    )
+            if (playlist.id != HomeViewModel.LIKED_SONGS_PLAYLIST_ID) {
+                Box {
+                    IconButton(onClick = { expanded = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "Playlist actions",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Rename") },
+                            onClick = { expanded = false; onRename() }
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Delete") },
+                            onClick = { expanded = false; onDelete() }
+                        )
+                    }
                 }
-                androidx.compose.material3.DropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
-                ) {
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text("Rename") },
-                        onClick = { expanded = false; onRename() }
-                    )
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text("Delete") },
-                        onClick = { expanded = false; onDelete() }
-                    )
-                }
+            } else {
+                Text("♥", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 12.dp))
             }
         }
         androidx.compose.foundation.layout.Box(

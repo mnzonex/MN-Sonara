@@ -14,7 +14,10 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -28,6 +31,7 @@ class SonaraPlaybackService : MediaSessionService() {
     @Volatile private var audioCache: SimpleCache? = null
     private var audioManager: AudioManager? = null
     private var audioEffectsController: SonaraAudioEffectsController? = null
+    private var spatialAudioProcessor: SonaraSpatialAudioProcessor? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
 
     private val fadeHandler = Handler(Looper.getMainLooper())
@@ -37,13 +41,15 @@ class SonaraPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        val module = (application as SonaraApplication).container.youtubeMusicModule
+        val container = (application as SonaraApplication).container
+        val module = container.youtubeMusicModule
 
         val dataSourceFactory = SonaraMediaDataSourceFactory(
             context = this,
             httpClient = module.streamingHttpClient,
             cacheProvider = ::getOrCreateAudioCache,
-            resolver = module.streamResolver
+            resolver = module.streamResolver,
+            downloadedFileFor = container.downloads::fileFor
         )
 
         val audioLoadControl = DefaultLoadControl.Builder()
@@ -53,7 +59,22 @@ class SonaraPlaybackService : MediaSessionService() {
             .setTargetBufferBytes(TARGET_AUDIO_BUFFER_BYTES)
             .build()
 
-        val exoPlayer = ExoPlayer.Builder(this)
+        // The PCM processor is attached before AudioTrack so the headphone spatial
+        // effect works even on devices without a usable Android Virtualizer implementation.
+        val spatial = SonaraSpatialAudioProcessor(this)
+        spatialAudioProcessor = spatial
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessors(arrayOf(spatial))
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .build()
+        }
+
+        val exoPlayer = ExoPlayer.Builder(this, renderersFactory)
             .setLoadControl(audioLoadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
@@ -68,15 +89,17 @@ class SonaraPlaybackService : MediaSessionService() {
         val manager = getSystemService(AUDIO_SERVICE) as AudioManager
         audioManager = manager
         val sessionId = manager.generateAudioSessionId()
+        val headphoneRoute = isHeadphoneRouteConnected(manager)
+        spatial.updateHeadphoneRoute(headphoneRoute)
         if (sessionId > 0) {
             runCatching { exoPlayer.setAudioSessionId(sessionId) }
                 .onSuccess {
-                    audioEffectsController = SonaraAudioEffectsController(this, sessionId).also {
-                        it.updateOutputRoute(isHeadphoneRouteConnected(manager))
+                    audioEffectsController = SonaraAudioEffectsController(this, sessionId).also { controller ->
+                        controller.updateOutputRoute(headphoneRoute)
                     }
                 }
         }
-        registerAudioDeviceCallback(manager)
+        registerAudioDeviceCallback(manager, spatial)
 
         installTrackFadeIn(exoPlayer)
         player = exoPlayer
@@ -97,14 +120,21 @@ class SonaraPlaybackService : MediaSessionService() {
         ).also { audioCache = it }
     }
 
-    private fun registerAudioDeviceCallback(manager: AudioManager) {
+    private fun registerAudioDeviceCallback(
+        manager: AudioManager,
+        spatial: SonaraSpatialAudioProcessor
+    ) {
         val callback = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-                audioEffectsController?.updateOutputRoute(isHeadphoneRouteConnected(manager))
+                val connected = isHeadphoneRouteConnected(manager)
+                spatial.updateHeadphoneRoute(connected)
+                audioEffectsController?.updateOutputRoute(connected)
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-                audioEffectsController?.updateOutputRoute(isHeadphoneRouteConnected(manager))
+                val connected = isHeadphoneRouteConnected(manager)
+                spatial.updateHeadphoneRoute(connected)
+                audioEffectsController?.updateOutputRoute(connected)
             }
         }
         audioDeviceCallback = callback
@@ -201,6 +231,8 @@ class SonaraPlaybackService : MediaSessionService() {
         audioDeviceCallback = null
         audioEffectsController?.close()
         audioEffectsController = null
+        spatialAudioProcessor?.close()
+        spatialAudioProcessor = null
         audioManager = null
 
         mediaSession?.release()

@@ -10,10 +10,18 @@ import com.mnzonex.sonara.domain.repository.LocalMusicRepository
 import com.mnzonex.sonara.domain.repository.LocalLibraryRepository
 import com.mnzonex.sonara.source.youtube.YouTubeMusicModule
 import com.mnzonex.sonara.feature.player.lyrics.LyricsRepository
+import com.mnzonex.sonara.data.download.TrackDownloads
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val database = SonaraDatabase.getInstance(appContext)
+    val youtubeMusicModule = YouTubeMusicModule()
+    val downloads = TrackDownloads(
+        context = appContext,
+        dao = database.downloadDao(),
+        resolver = youtubeMusicModule.streamResolver,
+        http = youtubeMusicModule.streamingHttpClient
+    )
 
     val localMusicRepository: LocalMusicRepository = LocalMusicRepositoryImpl(
         dao = database.localTrackDao(),
@@ -23,8 +31,6 @@ class AppContainer(context: Context) {
     val localLibraryRepository: LocalLibraryRepository = LocalLibraryRepositoryImpl(
         dao = database.localTrackDao()
     )
-
-    val youtubeMusicModule = YouTubeMusicModule()
 
     /** YouTube Music catalogue API used by Search, Album, Artist and Lyrics screens. */
     val youtubeMusic = youtubeMusicModule.music

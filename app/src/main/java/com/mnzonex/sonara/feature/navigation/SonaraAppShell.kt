@@ -459,6 +459,11 @@ private fun NowPlayingHost(
 ) {
     val playback by viewModel.nowPlayingState.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
+    val favoriteTracks by viewModel.favoriteTracks.collectAsState()
+    val downloadFlow = remember(playback.currentTrackId) {
+        viewModel.observeDownload(playback.currentTrackId.orEmpty())
+    }
+    val downloadState by downloadFlow.collectAsState(initial = null)
     if (playback.currentTrackId != null) {
         NowPlayingScreen(
             playback = playback,
@@ -481,7 +486,12 @@ private fun NowPlayingHost(
                     viewModel.addToPlaylist(id, track)
                 }
             },
-            onPlayYouTubeQueue = onPlayYouTubeQueue
+            onPlayYouTubeQueue = onPlayYouTubeQueue,
+            isFavorite = favoriteTracks.any { it.id == playback.currentTrackId },
+            downloadState = downloadState,
+            onToggleFavorite = viewModel::toggleCurrentFavorite,
+            onDownload = viewModel::downloadCurrentTrack,
+            onRemoveDownload = { playback.currentTrackId?.let(viewModel::removeDownload) }
         )
     }
 }

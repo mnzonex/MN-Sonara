@@ -27,7 +27,8 @@ class SonaraMediaDataSourceFactory(
     context: Context,
     httpClient: OkHttpClient,
     private val cacheProvider: () -> Cache,
-    private val resolver: StreamResolver
+    private val resolver: StreamResolver,
+    private val downloadedFileFor: (String) -> java.io.File? = { null }
 ) : DataSource.Factory {
 
     private val localFactory = DefaultDataSource.Factory(context)
@@ -51,14 +52,16 @@ class SonaraMediaDataSourceFactory(
             localFactory.createDataSource(),
             { remoteFactory },
             { cache },
-            resolver
+            resolver,
+            downloadedFileFor
         )
 
     private class RoutingDataSource(
         private val local: DataSource,
         private val remoteFactoryProvider: () -> CacheDataSource.Factory,
         private val cacheProvider: () -> Cache,
-        private val resolver: StreamResolver
+        private val resolver: StreamResolver,
+        private val downloadedFileFor: (String) -> java.io.File?
     ) : DataSource {
 
         private var active: DataSource? = null
@@ -75,8 +78,14 @@ class SonaraMediaDataSourceFactory(
                 ?.takeIf(String::isNotBlank)
                 ?: throw IllegalStateException("The YouTube Music item has no video ID.")
 
-            // The resolver URL cache is in memory only. Check the completed audio cache first so
-            // a fully listened-to song can be replayed after a restart with no network.
+            // Prefer a completed app-private file so downloads work in airplane mode.
+            downloadedFileFor(videoId)?.takeIf { it.isFile && it.length() > 0L }?.let { file ->
+                active = local
+                android.util.Log.i(TAG, "offline download hit video=$videoId bytes=" + file.length())
+                return local.open(dataSpec.buildUpon().setUri(Uri.fromFile(file)).build())
+            }
+
+            // The complete stream cache is the next offline source before live resolution.
             openFromCompleteCache(dataSpec, videoId)?.let { return it }
             return openResolved(dataSpec, videoId, fallbackRoutesRemaining = MAX_ROUTE_FALLBACKS)
         }

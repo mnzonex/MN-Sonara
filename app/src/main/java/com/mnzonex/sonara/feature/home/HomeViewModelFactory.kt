@@ -16,6 +16,7 @@ class HomeViewModelFactory(
             localMusicRepository = appContainer.localMusicRepository,
             playbackController = appContainer.createPlaybackController(),
             localLibraryRepository = appContainer.localLibraryRepository,
+            downloadsRepository = appContainer.downloads,
             loadAutoplayTracks = { videoId ->
                 appContainer.youtubeMusicCatalogProvider.toTracks(
                     appContainer.youtubeMusicCatalogProvider.next(videoId).songs

@@ -39,6 +39,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -79,6 +81,7 @@ import kotlinx.coroutines.flow.flowOf
 private enum class LibrarySection(val label: String) {
     SONGS("Songs"),
     FAVORITES("Favorites"),
+    DOWNLOADED("Downloads"),
     ARTISTS("Artists"),
     ALBUMS("Albums"),
     FOLDERS("Folders"),
@@ -126,6 +129,7 @@ fun LibraryScreen(
     var renameDraft by remember { mutableStateOf("") }
 
     val favoriteTracks by viewModel.favoriteTracks.collectAsState()
+    val downloadedTracks by viewModel.downloadedTracks.collectAsState()
     val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsState()
     val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
@@ -138,7 +142,8 @@ fun LibraryScreen(
     val visibleFavoriteTracks = favoriteTracks.filter { !it.isLocal || state.hasAudioAccess }
     // Online favorites belong to Sonara's own Library and do not depend on MediaStore access.
     val savedOnlineTracks = visibleFavoriteTracks.filterNot(Track::isLocal)
-    val hasLibraryContent = visibleTracks.isNotEmpty() || savedOnlineTracks.isNotEmpty()
+    val hasLibraryContent = visibleTracks.isNotEmpty() ||
+        savedOnlineTracks.isNotEmpty() || downloadedTracks.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -478,6 +483,7 @@ fun LibraryScreen(
                 else -> {
                     val sectionTracks = when (selectedSection) {
                         LibrarySection.FAVORITES -> visibleFavoriteTracks
+                        LibrarySection.DOWNLOADED -> downloadedTracks
                         LibrarySection.RECENT -> recentlyPlayedTracks
                         LibrarySection.MOST_PLAYED -> mostPlayedTracks
                         LibrarySection.RECENTLY_ADDED -> visibleTracks.sortedByDescending { it.dateAddedSeconds }
@@ -490,11 +496,15 @@ fun LibraryScreen(
                             track.folderName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
                             track.fileName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
                             track.genre.orEmpty().contains(normalizedQuery, ignoreCase = true)
-                    }.sortedForLibrary(librarySort)
+                    }.sortedForLibrary(librarySort).map { track ->
+                        if (track.isLocal) track
+                        else track.copy(isFavorite = visibleFavoriteTracks.any { it.id == track.id })
+                    }
                     if (sectionTracks.isEmpty()) {
                         LibraryEmptyMessage(
                             when (selectedSection) {
                                 LibrarySection.FAVORITES -> "Songs you mark as favorites will appear here."
+                                LibrarySection.DOWNLOADED -> "Offline songs will appear here after their downloads finish."
                                 LibrarySection.RECENT -> "Songs you play will appear here."
                                 LibrarySection.MOST_PLAYED -> "Your most played songs will appear here."
                                 LibrarySection.RECENTLY_ADDED -> "Newly added songs will appear here."
@@ -761,6 +771,20 @@ internal fun TrackRow(
                 }
             }
 
+            IconButton(
+                onClick = onFavorite,
+                modifier = Modifier.size(36.dp)
+                    .semantics { contentDescription = "Toggle like" }
+            ) {
+                Icon(
+                    imageVector = if (track.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = null,
+                    tint = if (track.isFavorite) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
             Box {
                 IconButton(
                     onClick = { actionsExpanded = true },
@@ -923,34 +947,38 @@ private fun PlaylistRow(
                 )
             }
             TextButton(onClick = onOpen) { Text("Open") }
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Filled.MoreVert,
-                        contentDescription = "More actions",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
-                    )
+            if (playlist.id != HomeViewModel.LIKED_SONGS_PLAYLIST_ID) {
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "More actions",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Rename") },
+                            onClick = {
+                                menuExpanded = false
+                                onRename()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete") },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            }
+                        )
+                    }
                 }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Rename") },
-                        onClick = {
-                            menuExpanded = false
-                            onRename()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Delete") },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        }
-                    )
-                }
+            } else {
+                Text("♥", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 12.dp))
             }
         }
         Box(

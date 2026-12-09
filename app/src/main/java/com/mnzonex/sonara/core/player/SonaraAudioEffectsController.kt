@@ -5,12 +5,11 @@ import android.content.SharedPreferences
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
-import android.media.audiofx.Virtualizer
 
 /**
- * Optional effects attached only to Sonara's Media3 audio session.
- * Every control defaults to the original, unprocessed audio. Device DSPs that do not
- * expose an effect or grant control are handled gracefully.
+ * Hardware-backed EQ, bass and volume controls attached to Sonara's AudioTrack session.
+ * Headphone spatial processing is performed by SonaraSpatialAudioProcessor in Media3's PCM
+ * pipeline, so this controller deliberately does not create a second Virtualizer effect.
  */
 internal class SonaraAudioEffectsController(
     context: Context,
@@ -22,23 +21,18 @@ internal class SonaraAudioEffectsController(
 
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
-    private var virtualizer: Virtualizer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var effectsInitialized = false
     private var headphonesConnected = false
 
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == KEY_SPATIAL || key == KEY_BASS || key == KEY_PRESET ||
-            key == KEY_SPEAKER_CLARITY || key == KEY_LOUDNESS
-        ) {
+        if (key == KEY_BASS || key == KEY_PRESET || key == KEY_SPEAKER_CLARITY || key == KEY_LOUDNESS) {
             applyPreferences()
         }
     }
 
     init {
         preferences.registerOnSharedPreferenceChangeListener(preferenceListener)
-        // Apply persisted choices when the playback service is recreated. This also makes
-        // settings survive process death without waiting for another toggle or route event.
         applyPreferences()
     }
 
@@ -49,7 +43,6 @@ internal class SonaraAudioEffectsController(
     }
 
     private fun applyPreferences() {
-        val spatialEnabled = preferences.getBoolean(KEY_SPATIAL, false)
         val bassStrength = preferences.getInt(KEY_BASS, 0).coerceIn(0, 100)
         val loudnessGainMb = preferences.getInt(KEY_LOUDNESS, 0).coerceIn(0, MAX_LOUDNESS_GAIN_MB)
         val preset = preferences.getString(KEY_PRESET, PRESET_ORIGINAL) ?: PRESET_ORIGINAL
@@ -58,10 +51,9 @@ internal class SonaraAudioEffectsController(
 
         val wantsEqualizer = activePreset != PRESET_ORIGINAL
         val wantsBass = bassStrength > 0
-        val wantsSpatial = spatialEnabled && headphonesConnected
         val wantsLoudness = loudnessGainMb > 0
 
-        if (!wantsEqualizer && !wantsBass && !wantsSpatial && !wantsLoudness) {
+        if (!wantsEqualizer && !wantsBass && !wantsLoudness) {
             disableEffects()
             return
         }
@@ -69,7 +61,6 @@ internal class SonaraAudioEffectsController(
         ensureEffects()
         applyEqualizer(activePreset, wantsEqualizer)
         applyBassBoost(bassStrength)
-        applyVirtualizer(wantsSpatial)
         applyLoudnessBoost(loudnessGainMb)
     }
 
@@ -78,7 +69,6 @@ internal class SonaraAudioEffectsController(
         effectsInitialized = true
         equalizer = runCatching { Equalizer(0, audioSessionId) }.getOrNull()
         bassBoost = runCatching { BassBoost(0, audioSessionId) }.getOrNull()
-        virtualizer = runCatching { Virtualizer(0, audioSessionId) }.getOrNull()
         loudnessEnhancer = runCatching { LoudnessEnhancer(audioSessionId) }.getOrNull()
     }
 
@@ -142,17 +132,6 @@ internal class SonaraAudioEffectsController(
         }
     }
 
-    private fun applyVirtualizer(enabled: Boolean) {
-        val effect = virtualizer ?: return
-        runCatching {
-            if (!effect.hasControl()) return
-            // Android's virtualizer widens the headphone image; it is not a rotating-pan
-            // trick and is never applied to the built-in phone speaker.
-            effect.setStrength(SPATIAL_STRENGTH)
-            effect.enabled = enabled
-        }
-    }
-
     private fun applyLoudnessBoost(gainMb: Int) {
         val effect = loudnessEnhancer ?: return
         runCatching {
@@ -165,7 +144,6 @@ internal class SonaraAudioEffectsController(
     private fun disableEffects() {
         runCatching { equalizer?.enabled = false }
         runCatching { bassBoost?.enabled = false }
-        runCatching { virtualizer?.enabled = false }
         runCatching { loudnessEnhancer?.enabled = false }
     }
 
@@ -174,11 +152,9 @@ internal class SonaraAudioEffectsController(
         disableEffects()
         runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }
-        runCatching { virtualizer?.release() }
         runCatching { loudnessEnhancer?.release() }
         equalizer = null
         bassBoost = null
-        virtualizer = null
         loudnessEnhancer = null
     }
 
@@ -196,7 +172,6 @@ internal class SonaraAudioEffectsController(
         const val PRESET_BASS = "bass"
         const val PRESET_BRIGHT = "bright"
         private const val PRESET_SPEAKER = "speaker"
-        private const val SPATIAL_STRENGTH = 700.toShort()
         private const val MAX_LOUDNESS_GAIN_MB = 400
     }
 }
