@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,6 +36,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -69,6 +71,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
+import com.mnzonex.sonara.core.database.DownloadEntity
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.feature.player.PlayerGlyph
@@ -127,9 +130,13 @@ fun LibraryScreen(
     var playlistNameDraft by remember { mutableStateOf("") }
     var editingPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
     var renameDraft by remember { mutableStateOf("") }
+    var browseMenuExpanded by remember { mutableStateOf(false) }
+    var pendingDownloadRemoval by remember { mutableStateOf<DownloadEntity?>(null) }
 
     val favoriteTracks by viewModel.favoriteTracks.collectAsState()
     val downloadedTracks by viewModel.downloadedTracks.collectAsState()
+    val downloadRecords by viewModel.downloadRecords.collectAsState()
+    val activeDownloadRecords = downloadRecords.filter { it.state != DownloadEntity.COMPLETE }
     val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsState()
     val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
@@ -228,80 +235,84 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        if (hasLibraryContent) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                LibrarySection.entries.filterNot { it == LibrarySection.PLAYLISTS }.forEach { section ->
-                    GlassChip(
-                        label = section.label,
-                        selected = selectedSection == section,
-                        onClick = {
-                            selectedSection = section
-                            librarySort = when (section) {
-                                LibrarySection.RECENT -> LibrarySort.RECENTLY_PLAYED
-                                LibrarySection.MOST_PLAYED -> LibrarySort.MOST_PLAYED
-                                LibrarySection.RECENTLY_ADDED -> LibrarySort.RECENTLY_ADDED
-                                else -> LibrarySort.TITLE_AZ
-                            }
-                        },
-                        compact = true
-                    )
-                }
+        OutlinedTextField(
+            value = localSearchQuery,
+            onValueChange = { localSearchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(17.dp),
+            leadingIcon = {
+                Icon(painterResource(R.drawable.ph_magnifying_glass), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.76f),
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.58f),
+                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.76f)
+            ),
+            placeholder = { Text("Search songs, artists, albums…") }
+        )
+        Spacer(Modifier.height(11.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LibrarySourceOption("On device", R.drawable.ph_music_note, selectedSection == LibrarySection.SONGS, Modifier.weight(1f)) {
+                selectedSection = LibrarySection.SONGS
             }
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = localSearchQuery,
-                onValueChange = { localSearchQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.56f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.34f),
-                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.68f),
-                    unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
-                ),
-                label = { Text("Search your music") },
-                placeholder = { Text("Song, artist, album, folder...") }
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "SORT BY",
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.2.sp
-                )
-                Spacer(Modifier.weight(1f))
-                Box {
-                    TextButton(onClick = { sortMenuExpanded = true }) {
-                        Text(librarySort.label)
-                    }
-                    DropdownMenu(
-                        expanded = sortMenuExpanded,
-                        onDismissRequest = { sortMenuExpanded = false }
+            LibrarySourceOption("Downloads", R.drawable.ph_download_simple, selectedSection == LibrarySection.DOWNLOADED, Modifier.weight(1f)) {
+                selectedSection = LibrarySection.DOWNLOADED
+            }
+            Box {
+                Surface(
+                    onClick = { browseMenuExpanded = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.76f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.height(46.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        LibrarySort.entries.forEach { option ->
-                            DropdownMenuItem(
-                                text = { Text(option.label) },
-                                onClick = {
-                                    librarySort = option
-                                    sortMenuExpanded = false
+                        Icon(painterResource(R.drawable.ph_list_bullets), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Text("Browse", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                DropdownMenu(expanded = browseMenuExpanded, onDismissRequest = { browseMenuExpanded = false }) {
+                    LibrarySection.entries.filterNot { it == LibrarySection.SONGS || it == LibrarySection.DOWNLOADED }.forEach { section ->
+                        DropdownMenuItem(
+                            text = { Text(section.label) },
+                            onClick = {
+                                selectedSection = section
+                                librarySort = when (section) {
+                                    LibrarySection.RECENT -> LibrarySort.RECENTLY_PLAYED
+                                    LibrarySection.MOST_PLAYED -> LibrarySort.MOST_PLAYED
+                                    LibrarySection.RECENTLY_ADDED -> LibrarySort.RECENTLY_ADDED
+                                    else -> LibrarySort.TITLE_AZ
                                 }
-                            )
-                        }
+                                browseMenuExpanded = false
+                            }
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
         }
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("SORT BY", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+            Spacer(Modifier.weight(1f))
+            Box {
+                TextButton(onClick = { sortMenuExpanded = true }) { Text(librarySort.label) }
+                DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                    LibrarySort.entries.forEach { option ->
+                        DropdownMenuItem(text = { Text(option.label) }, onClick = { librarySort = option; sortMenuExpanded = false })
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
 
         val normalizedQuery = localSearchQuery.trim()
         val searchedPlaylists = remember(playlists, normalizedQuery) {
@@ -500,11 +511,12 @@ fun LibraryScreen(
                         if (track.isLocal) track
                         else track.copy(isFavorite = visibleFavoriteTracks.any { it.id == track.id })
                     }
-                    if (sectionTracks.isEmpty()) {
+                    val visibleActiveDownloads = if (selectedSection == LibrarySection.DOWNLOADED) activeDownloadRecords else emptyList()
+                    if (sectionTracks.isEmpty() && visibleActiveDownloads.isEmpty()) {
                         LibraryEmptyMessage(
                             when (selectedSection) {
                                 LibrarySection.FAVORITES -> "Songs you mark as favorites will appear here."
-                                LibrarySection.DOWNLOADED -> "Offline songs will appear here after their downloads finish."
+                                LibrarySection.DOWNLOADED -> "Your offline songs will appear here after a download finishes."
                                 LibrarySection.RECENT -> "Songs you play will appear here."
                                 LibrarySection.MOST_PLAYED -> "Your most played songs will appear here."
                                 LibrarySection.RECENTLY_ADDED -> "Newly added songs will appear here."
@@ -513,23 +525,36 @@ fun LibraryScreen(
                         )
                     } else {
                         LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
+                            if (visibleActiveDownloads.isNotEmpty()) {
+                                item {
+                                    Text("DOWNLOAD ACTIVITY", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, modifier = Modifier.padding(start = 5.dp, top = 5.dp, bottom = 2.dp))
+                                }
+                                items(visibleActiveDownloads, key = { "active-${it.trackId}" }) { entry ->
+                                    DownloadProgressRow(entry = entry, onRemove = { pendingDownloadRemoval = entry })
+                                }
+                            }
+                            if (sectionTracks.isNotEmpty() && selectedSection == LibrarySection.DOWNLOADED) {
+                                item {
+                                    Text("SAVED OFFLINE", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, modifier = Modifier.padding(start = 5.dp, top = 7.dp, bottom = 2.dp))
+                                }
+                            }
                             items(sectionTracks, key = { it.id }) { track ->
                                 TrackRow(
                                     track = track,
                                     playlists = playlists,
                                     onFavorite = { viewModel.toggleFavorite(track) },
-                                    onAddToPlaylist = { playlistId ->
-                                        viewModel.addToPlaylist(playlistId, track)
+                                    onAddToPlaylist = { playlistId -> viewModel.addToPlaylist(playlistId, track) },
+                                    downloaded = selectedSection == LibrarySection.DOWNLOADED,
+                                    onRemoveDownload = {
+                                        pendingDownloadRemoval = downloadRecords.firstOrNull { it.trackId == track.id }
                                     },
                                     onOpen = {
                                         viewModel.play(track)
                                         onOpenNowPlaying()
-                                    },
+                                    }
                                 )
                             }
                         }
@@ -709,6 +734,23 @@ fun LibraryScreen(
         )
     }
 
+    pendingDownloadRemoval?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingDownloadRemoval = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Remove offline song?") },
+            text = { Text("${entry.title} will be removed from Sonara downloads. Your original music file, if any, will not be touched.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.removeDownload(entry.trackId)
+                    pendingDownloadRemoval = null
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDownloadRemoval = null }) { Text("Cancel") } }
+        )
+    }
+
 }
 
 @Composable
@@ -719,9 +761,11 @@ internal fun TrackRow(
     onAddToPlaylist: (String) -> Unit,
     removeFromPlaylistId: String? = null,
     onRemoveFromPlaylist: () -> Unit = {},
+    downloaded: Boolean = false,
+    onRemoveDownload: () -> Unit = {},
     onOpen: () -> Unit,
 ) {
-    var actionsExpanded by remember(track.id, removeFromPlaylistId) { mutableStateOf(false) }
+    var actionsExpanded by remember(track.id, removeFromPlaylistId, downloaded) { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -777,7 +821,7 @@ internal fun TrackRow(
                     .semantics { contentDescription = "Toggle like" }
             ) {
                 Icon(
-                    imageVector = if (track.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    painter = painterResource(if (track.isFavorite) R.drawable.ph_heart_fill else R.drawable.ph_heart),
                     contentDescription = null,
                     tint = if (track.isFavorite) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -820,6 +864,15 @@ internal fun TrackRow(
                             }
                         )
                     }
+                    if (downloaded) {
+                        DropdownMenuItem(
+                            text = { Text("Remove offline download") },
+                            onClick = {
+                                actionsExpanded = false
+                                onRemoveDownload()
+                            }
+                        )
+                    }
                     if (playlists.isEmpty()) {
                         DropdownMenuItem(
                             text = { Text("Create a playlist first") },
@@ -849,6 +902,73 @@ internal fun TrackRow(
         )
     }
 }
+
+@Composable
+private fun LibrarySourceOption(
+    label: String,
+    icon: Int,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(46.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+            else MaterialTheme.colorScheme.surface.copy(alpha = 0.70f),
+        border = BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+            else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(painterResource(icon), null, tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Text(label, modifier = Modifier.padding(start = 6.dp), color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun DownloadProgressRow(entry: DownloadEntity, onRemove: () -> Unit) {
+    val fraction = if (entry.totalBytes > 0L) (entry.bytesDownloaded.toFloat() / entry.totalBytes.toFloat()).coerceIn(0.02f, 1f) else 0.18f
+    val status = when (entry.state) {
+        DownloadEntity.QUEUED -> "Waiting to download"
+        DownloadEntity.FAILED -> "Download failed"
+        else -> if (entry.totalBytes > 0L) "Downloading · ${(fraction * 100).toInt()}%" else "Preparing download…"
+    }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TrackArtwork(
+                artworkUri = entry.artworkUri,
+                sourceUri = entry.playbackUri,
+                description = "Artwork for ${entry.title}",
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(11.dp)
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(entry.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(status, color = if (entry.state == DownloadEntity.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            }
+            IconButton(onClick = onRemove, modifier = Modifier.size(38.dp)) {
+                Icon(painterResource(R.drawable.ph_trash), "Remove download", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(start = 58.dp).height(3.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            Box(
+                Modifier.fillMaxHeight().fillMaxWidth(fraction).background(
+                    if (entry.state == DownloadEntity.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+            )
+        }
+    }
+}
+
 
 @Composable
 private fun LibraryCollectionRow(
