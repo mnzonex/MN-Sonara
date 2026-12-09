@@ -38,3 +38,10 @@ MN Sonara adapts the following upstream modules into its own lyrics repository a
 - TTML parsing and provider adapters from `data/lyrics/Providers.kt` for BetterLyrics, LyricsPlus, KuGou, Unison and SimpMusic.
 
 The package names and integration have been changed for MN Sonara. Lyrics are fetched from their respective third-party services, stored in the user's local lyrics cache, and displayed with source attribution. Availability and service endpoints can change independently of Sonara.
+
+## Phosphor Icons
+
+Source: https://github.com/phosphor-icons/react  
+License: MIT
+
+MN Sonara uses selected Phosphor icon paths as Android vector drawable resources. The source icon set is MIT-licensed; the generated vector resources are stored under `app/src/main/res/drawable/ph_*.xml`.

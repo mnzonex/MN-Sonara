@@ -828,6 +828,14 @@ internal fun TrackRow(
                     modifier = Modifier.size(20.dp)
                 )
             }
+            if (downloaded) {
+                Icon(
+                    painterResource(R.drawable.ph_check_circle),
+                    contentDescription = "Saved offline",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
 
             Box {
                 IconButton(

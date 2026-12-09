@@ -350,7 +350,7 @@ fun NowPlayingScreen(
                         Image(
                             painter = painterResource(R.drawable.sonara_brandmark),
                             contentDescription = "Sonara",
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                     Column(

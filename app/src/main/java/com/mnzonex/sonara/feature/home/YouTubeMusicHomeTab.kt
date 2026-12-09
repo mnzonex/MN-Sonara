@@ -87,7 +87,7 @@ fun YouTubeMusicHomeTab(
                 Image(
                     painter = painterResource(R.drawable.sonara_brandmark),
                     contentDescription = "Sonara",
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(28.dp)
                 )
                 Spacer(Modifier.width(9.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -153,15 +153,15 @@ fun YouTubeMusicHomeTab(
         if (isLoading && shelves.isEmpty() && error == null) {
             item(key = "sonara-home-loading") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Box(
+                        Modifier.fillMaxWidth().height(2.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 1.8.dp)
-                        Text(
-                            "Loading music…",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp
+                        androidx.compose.material3.LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                            trackColor = Color.Transparent
                         )
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
