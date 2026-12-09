@@ -29,13 +29,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.CachePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.mnzonex.sonara.R
 import kotlin.math.max
 
 private val localArtworkCache = object : LruCache<String, ImageBitmap>(16 * 1024) {
@@ -59,57 +57,17 @@ fun MusicArtworkPlaceholder(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(colors.surfaceVariant)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(Modifier.fillMaxSize(0.56f)) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = size.minDimension * 0.47f
-            drawCircle(
-                brush = Brush.linearGradient(
+            .background(
+                Brush.linearGradient(
                     listOf(
-                        colors.primary.copy(alpha = 0.42f),
-                        colors.secondary.copy(alpha = 0.28f),
-                        colors.tertiary.copy(alpha = 0.26f)
+                        colors.surfaceVariant.copy(alpha = 0.96f),
+                        colors.surface.copy(alpha = 0.92f),
+                        colors.primary.copy(alpha = 0.045f)
                     )
-                ),
-                radius = radius,
-                center = center
+                )
             )
-            drawCircle(
-                color = colors.onSurface.copy(alpha = 0.16f),
-                radius = radius * 0.78f,
-                center = center,
-                style = Stroke(width = radius * 0.035f)
-            )
-            drawCircle(
-                color = colors.onSurface.copy(alpha = 0.13f),
-                radius = radius * 0.55f,
-                center = center,
-                style = Stroke(width = radius * 0.025f)
-            )
-            drawCircle(
-                color = colors.surface.copy(alpha = 0.92f),
-                radius = radius * 0.18f,
-                center = center
-            )
-            drawCircle(
-                color = colors.primary.copy(alpha = 0.90f),
-                radius = radius * 0.075f,
-                center = center
-            )
-            drawArc(
-                color = colors.onSurface.copy(alpha = 0.42f),
-                startAngle = 214f,
-                sweepAngle = 100f,
-                useCenter = false,
-                topLeft = Offset(center.x - radius * 0.40f, center.y - radius * 0.40f),
-                size = androidx.compose.ui.geometry.Size(radius * 0.80f, radius * 0.80f),
-                style = Stroke(width = radius * 0.045f)
-            )
-        }
-    }
+            .semantics { contentDescription = description }
+    )
 }
 
 @Composable
@@ -136,14 +94,11 @@ fun TrackArtwork(
                 .crossfade(false)
                 .build()
         }
-        val placeholder = painterResource(R.drawable.sonara_art_placeholder)
         AsyncImage(
             model = request,
             contentDescription = description,
-            modifier = modifier.clip(shape),
-            contentScale = contentScale,
-            placeholder = placeholder,
-            error = placeholder
+            modifier = modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentScale = contentScale
         )
         return
     }
