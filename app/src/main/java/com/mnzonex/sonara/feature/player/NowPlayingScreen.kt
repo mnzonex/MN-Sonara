@@ -667,7 +667,7 @@ fun NowPlayingScreen(
                     }
                 }
 
-                if (!lyricsExpanded) Row(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
