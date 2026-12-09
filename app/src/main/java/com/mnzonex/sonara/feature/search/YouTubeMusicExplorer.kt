@@ -348,9 +348,9 @@ fun YouTubeMusicExplorer(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = selectedItem?.title ?: "Search",
+                        text = selectedItem?.title ?: "Find music",
                         color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 23.sp,
+                        fontSize = 25.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -359,7 +359,7 @@ fun YouTubeMusicExplorer(
                         text = when {
                             selectedItem != null -> "MUSIC DETAILS"
                             submittedQuery != null -> "SEARCH RESULTS"
-                            else -> "FIND SOMETHING TO PLAY"
+                            else -> "SONGS, ARTISTS AND ALBUMS"
                         },
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 9.sp,
@@ -390,9 +390,9 @@ fun YouTubeMusicExplorer(
                         searchError = false
                     },
                     modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(18.dp),
                     singleLine = true,
-                    placeholder = { Text("Songs, artists, albums and more") },
+                    placeholder = { Text("Search songs, artists or albums") },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Search,
@@ -403,8 +403,8 @@ fun YouTubeMusicExplorer(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submitSearch(query) }),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f),
                         focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
                         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                     ),

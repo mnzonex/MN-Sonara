@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -285,9 +286,9 @@ fun SonaraAppShell(
                     )
                     Surface(
                         modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.88f)),
                         shadowElevation = 0.dp
                     ) {
                         Row(
@@ -307,20 +308,30 @@ fun SonaraAppShell(
                                             selectedTab = tab
                                             youtubeExplorerOpen = false
                                         }
-                                        .padding(vertical = 5.dp),
+                                        .padding(vertical = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Icon(
-                                        painter = painterResource(tab.icon),
-                                        contentDescription = tab.label,
-                                        modifier = Modifier.size(21.dp),
-                                        tint = tint
-                                    )
+                                    Box(
+                                        modifier = Modifier.size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.17f)
+                                                else Color.Transparent
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(tab.icon),
+                                            contentDescription = tab.label,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = tint
+                                        )
+                                    }
                                     Text(
                                         tab.label,
                                         color = tint,
-                                        fontSize = 10.sp,
+                                        fontSize = 9.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         maxLines = 1
                                     )

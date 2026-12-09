@@ -802,7 +802,7 @@ private fun PlayerPanelAction(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(58.dp),
+        modifier = modifier.height(48.dp),
         shape = RoundedCornerShape(18.dp),
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
             else MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
@@ -813,10 +813,10 @@ private fun PlayerPanelAction(
         ),
         shadowElevation = if (selected) 3.dp else 1.dp
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 7.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 painterResource(icon),
@@ -824,10 +824,11 @@ private fun PlayerPanelAction(
                 tint = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                     else if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
             Text(
                 label,
+                modifier = Modifier.padding(start = 6.dp),
                 color = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                     else if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,

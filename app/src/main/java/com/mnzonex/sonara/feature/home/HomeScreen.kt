@@ -161,11 +161,11 @@ fun LibraryScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    text = "sonara",
+                    text = "Your library",
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 24.sp,
+                    fontSize = 27.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.65).sp
+                    letterSpacing = (-0.85).sp
                 )
                 Text(
                     "YOUR MUSIC, ALWAYS",
@@ -194,9 +194,9 @@ fun LibraryScreen(
         ) {
             Column {
                 Text(
-                    text = "YOUR LIBRARY",
+                    text = "ON THIS DEVICE",
                     color = MaterialTheme.colorScheme.primary,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.5.sp
                 )
@@ -292,7 +292,7 @@ fun LibraryScreen(
                 focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
                 unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.76f)
             ),
-            placeholder = { Text("Search songs, artists, albums…") }
+            placeholder = { Text("Find songs, artists or albums") }
         )
         Spacer(Modifier.height(11.dp))
         Row(
@@ -784,7 +784,7 @@ internal fun TrackRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // The row opens the full player; transport controls live in the player itself.
@@ -799,7 +799,7 @@ internal fun TrackRow(
                     artworkUri = track.artworkUri,
                     sourceUri = track.playbackUri,
                     description = "Artwork for ${track.title}",
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(46.dp)
                 )
                 Column(
                     modifier = Modifier
@@ -809,8 +809,8 @@ internal fun TrackRow(
                     Text(
                         text = track.title,
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -820,8 +820,8 @@ internal fun TrackRow(
                             track.artist.takeIf(String::isNotBlank),
                             track.album?.takeIf(String::isNotBlank)
                         ).joinToString(" | ").ifBlank { "Unknown artist" },
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
-                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

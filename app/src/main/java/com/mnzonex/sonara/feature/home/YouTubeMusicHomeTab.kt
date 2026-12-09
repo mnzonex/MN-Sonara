@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,7 +67,7 @@ fun YouTubeMusicHomeTab(
     onBackFromCategory: () -> Unit,
     onRetry: () -> Unit
 ) {
-    val coverSize = 126.dp
+    val coverSize = 136.dp
     val visibleShelves = remember(shelves) {
         shelves.filter { it.items.isNotEmpty() }
             .map { shelf -> shelf to shelf.items.distinctBy { it.id } }
@@ -111,6 +112,13 @@ fun YouTubeMusicHomeTab(
                     size = 42.dp,
                     iconSize = 21.dp
                 )
+            }
+        }
+
+        val featuredItem = visibleShelves.firstOrNull()?.second?.firstOrNull()
+        if (selectedCategory == null && featuredItem != null) {
+            item(key = "sonara-featured-pick") {
+                FeaturedMusicCard(item = featuredItem, onClick = { onOpenItem(featuredItem) })
             }
         }
 
@@ -259,13 +267,89 @@ fun YouTubeMusicHomeTab(
 }
 
 @Composable
+private fun FeaturedMusicCard(item: MusicItem, onClick: () -> Unit) {
+    val subtitle = when (item) {
+        is Song -> item.artistLine.ifBlank { "A Sonara pick" }
+        is AlbumItem -> item.artistLine.ifBlank { item.year.orEmpty() }
+        is ArtistItem -> item.subtitle.orEmpty()
+        is PlaylistItem -> item.subtitle.orEmpty()
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth().height(214.dp)
+            .clip(RoundedCornerShape(26.dp)).clickable(onClick = onClick)
+    ) {
+        TrackArtwork(
+            artworkUri = item.thumbnail,
+            sourceUri = null,
+            description = "Featured artwork for ${item.title}",
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(26.dp)
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.06f),
+                    0.38f to Color.Black.copy(alpha = 0.18f),
+                    1f to Color.Black.copy(alpha = 0.82f)
+                )
+            )
+        )
+        Column(
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(0.78f)
+                .padding(start = 18.dp, end = 8.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                "SONARA FEATURED",
+                color = Color.White.copy(alpha = 0.82f),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.6.sp
+            )
+            Text(
+                item.title,
+                color = Color.White,
+                fontSize = 21.sp,
+                lineHeight = 25.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                subtitle.ifBlank { "Picked for your next listen" },
+                color = Color.White.copy(alpha = 0.78f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp).size(46.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            shadowElevation = 7.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(R.drawable.ph_play),
+                    contentDescription = "Play ${item.title}",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MusicCoverTile(
     item: MusicItem,
     coverSize: Dp,
     onClick: () -> Unit
 ) {
     val isArtist = item is ArtistItem
-    val shape = if (isArtist) CircleShape else RoundedCornerShape(14.dp)
+    val shape = if (isArtist) CircleShape else RoundedCornerShape(18.dp)
     val subtitle = when (item) {
         is Song -> item.artistLine.ifBlank { if (item.isVideo) "Video" else "Song" }
         is AlbumItem -> item.artistLine.ifBlank { item.year.orEmpty() }

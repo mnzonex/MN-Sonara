@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -126,7 +130,7 @@ fun PlaylistsTab(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(17.dp),
                 singleLine = true,
                 placeholder = { Text("Find a playlist") },
                 leadingIcon = {
@@ -177,12 +181,15 @@ fun PlaylistsTab(
                     }
                 }
             } else {
-                LazyColumn(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     items(visiblePlaylists, key = { it.id }) { playlist ->
-                        PlaylistLine(
+                        PlaylistGridCard(
                             playlist = playlist,
                             viewModel = viewModel,
                             onOpen = { selectedPlaylistId = playlist.id },
@@ -378,6 +385,96 @@ private fun PlaylistCover(
         shape = RoundedCornerShape(15.dp),
         contentScale = androidx.compose.ui.layout.ContentScale.Crop
     )
+}
+
+@Composable
+private fun PlaylistGridCard(
+    playlist: MusicPlaylist,
+    viewModel: HomeViewModel,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var expanded by remember(playlist.id) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(21.dp))
+        ) {
+            PlaylistCover(playlist = playlist, viewModel = viewModel, modifier = Modifier.fillMaxSize())
+            Box(
+                Modifier.fillMaxSize().background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.38f))
+                    )
+                )
+            )
+            Surface(
+                onClick = onOpen,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(38.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                shadowElevation = 5.dp
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painterResource(R.drawable.ph_play),
+                        contentDescription = "Open ${playlist.name}",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            if (playlist.id != HomeViewModel.LIKED_SONGS_PLAYLIST_ID) {
+                Box(Modifier.align(Alignment.TopEnd).padding(5.dp)) {
+                    IconButton(onClick = { expanded = true }, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ph_dots_three_vertical),
+                            contentDescription = "Playlist actions",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Rename") },
+                            onClick = { expanded = false; onRename() }
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Delete") },
+                            onClick = { expanded = false; onDelete() }
+                        )
+                    }
+                }
+            } else {
+                Icon(
+                    painterResource(R.drawable.ph_heart_fill),
+                    contentDescription = "Liked songs",
+                    tint = Color.White,
+                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp).size(22.dp)
+                )
+            }
+        }
+        Text(
+            playlist.name,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            if (playlist.id == HomeViewModel.LIKED_SONGS_PLAYLIST_ID) "Your saved favourites" else "Personal playlist",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable

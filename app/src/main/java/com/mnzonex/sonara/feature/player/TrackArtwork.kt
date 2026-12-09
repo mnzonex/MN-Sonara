@@ -66,9 +66,16 @@ fun MusicArtworkPlaceholder(
                     )
                 )
             )
-            .semantics { contentDescription = description }
-    )
-}
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.material3.Icon(
+            painter = androidx.compose.ui.res.painterResource(com.mnzonex.sonara.R.drawable.ph_music_note),
+            contentDescription = null,
+            tint = colors.onSurfaceVariant.copy(alpha = 0.48f),
+            modifier = Modifier.fillMaxSize(0.28f)
+        )
+    }
 
 @Composable
 fun TrackArtwork(

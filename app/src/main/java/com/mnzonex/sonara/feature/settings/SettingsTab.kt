@@ -94,12 +94,12 @@ fun SettingsTab(
             Text(
                 if (page == SettingsPage.MAIN) "Settings" else "About Sonara",
                 color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 30.sp,
+                fontSize = 31.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.9).sp
+                letterSpacing = (-1.0).sp
             )
             Text(
-                if (page == SettingsPage.MAIN) "Make your listening experience yours."
+                if (page == SettingsPage.MAIN) "Preferences for your music experience."
                 else "Music for your moment.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp
@@ -269,19 +269,19 @@ private fun SettingsActionRow(
         Box(
             modifier = Modifier.size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(accent.copy(alpha = 0.15f)),
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 painterResource(icon),
                 contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(21.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
         }
         if (trailing.isNotBlank() && trailing != "›") {
             Text(
