@@ -63,6 +63,8 @@ fun SettingsTab(
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
     val hasPermission = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    val hasNotificationPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     val settingsIntent = remember(context) {
         Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -78,7 +80,17 @@ fun SettingsTab(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (page != SettingsPage.MAIN) {
-                TextButton(onClick = { page = SettingsPage.MAIN }) { Text("‹  Settings") }
+                TextButton(onClick = { page = SettingsPage.MAIN }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ph_caret_left),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text("Settings")
+                    }
+                }
             }
             Text(
                 if (page == SettingsPage.MAIN) "Settings" else "About Sonara",
@@ -108,6 +120,21 @@ fun SettingsTab(
                             "Open Android settings to manage music permission"
                         },
                         trailing = if (hasPermission) "Allowed" else "Set up",
+                        onClick = { runCatching { context.startActivity(settingsIntent) } }
+                    )
+                }
+
+                SettingsSection("NOTIFICATIONS") {
+                    SettingsActionRow(
+                        icon = R.drawable.ph_download_simple,
+                        accent = Color(0xFF83D3C5),
+                        title = "Download progress",
+                        description = if (hasNotificationPermission) {
+                            "Song names and download progress can appear in notifications"
+                        } else {
+                            "Allow notifications to follow downloads from the status bar"
+                        },
+                        trailing = if (hasNotificationPermission) "Allowed" else "Set up",
                         onClick = { runCatching { context.startActivity(settingsIntent) } }
                     )
                 }

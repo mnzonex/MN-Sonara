@@ -39,8 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.MaterialTheme
@@ -242,7 +240,51 @@ fun LibraryScreen(
             singleLine = true,
             shape = RoundedCornerShape(17.dp),
             leadingIcon = {
-                Icon(painterResource(R.drawable.ph_magnifying_glass), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Icon(
+                    painterResource(R.drawable.ph_magnifying_glass),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            },
+            trailingIcon = {
+                Box {
+                    IconButton(
+                        onClick = { browseMenuExpanded = true },
+                        modifier = Modifier.size(42.dp).semantics {
+                            contentDescription = "Browse library collections"
+                        }
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ph_list_bullets),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = browseMenuExpanded,
+                        onDismissRequest = { browseMenuExpanded = false }
+                    ) {
+                        LibrarySection.entries
+                            .filterNot { it == LibrarySection.SONGS || it == LibrarySection.DOWNLOADED }
+                            .forEach { section ->
+                                DropdownMenuItem(
+                                    text = { Text(section.label) },
+                                    onClick = {
+                                        selectedSection = section
+                                        librarySort = when (section) {
+                                            LibrarySection.RECENT -> LibrarySort.RECENTLY_PLAYED
+                                            LibrarySection.MOST_PLAYED -> LibrarySort.MOST_PLAYED
+                                            LibrarySection.RECENTLY_ADDED -> LibrarySort.RECENTLY_ADDED
+                                            else -> LibrarySort.TITLE_AZ
+                                        }
+                                        browseMenuExpanded = false
+                                    }
+                                )
+                            }
+                    }
+                }
             },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.76f),
@@ -258,47 +300,18 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LibrarySourceOption("On device", R.drawable.ph_music_note, selectedSection == LibrarySection.SONGS, Modifier.weight(1f)) {
-                selectedSection = LibrarySection.SONGS
-            }
-            LibrarySourceOption("Downloads", R.drawable.ph_download_simple, selectedSection == LibrarySection.DOWNLOADED, Modifier.weight(1f)) {
-                selectedSection = LibrarySection.DOWNLOADED
-            }
-            Box {
-                Surface(
-                    onClick = { browseMenuExpanded = true },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.76f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.height(46.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(painterResource(R.drawable.ph_list_bullets), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                        Text("Browse", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                DropdownMenu(expanded = browseMenuExpanded, onDismissRequest = { browseMenuExpanded = false }) {
-                    LibrarySection.entries.filterNot { it == LibrarySection.SONGS || it == LibrarySection.DOWNLOADED }.forEach { section ->
-                        DropdownMenuItem(
-                            text = { Text(section.label) },
-                            onClick = {
-                                selectedSection = section
-                                librarySort = when (section) {
-                                    LibrarySection.RECENT -> LibrarySort.RECENTLY_PLAYED
-                                    LibrarySection.MOST_PLAYED -> LibrarySort.MOST_PLAYED
-                                    LibrarySection.RECENTLY_ADDED -> LibrarySort.RECENTLY_ADDED
-                                    else -> LibrarySort.TITLE_AZ
-                                }
-                                browseMenuExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            LibrarySourceOption(
+                "On device",
+                R.drawable.ph_music_note,
+                selectedSection == LibrarySection.SONGS,
+                Modifier.weight(1f)
+            ) { selectedSection = LibrarySection.SONGS }
+            LibrarySourceOption(
+                "Downloads",
+                R.drawable.ph_download_simple,
+                selectedSection == LibrarySection.DOWNLOADED,
+                Modifier.weight(1f)
+            ) { selectedSection = LibrarySection.DOWNLOADED }
         }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("SORT BY", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
@@ -844,7 +857,7 @@ internal fun TrackRow(
                         .semantics { contentDescription = "Actions for " + track.title }
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.MoreVert,
+                        painter = painterResource(R.drawable.ph_dots_three_vertical),
                         contentDescription = "More actions",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp)
@@ -1281,11 +1294,10 @@ internal fun MiniPlayer(
                     if (playback.isPlaying || playback.isBuffering) {
                         PlayerGlyph(kind = "pause", tint = MaterialTheme.colorScheme.primary, size = 22.dp)
                     } else {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = "Play",
+                        PlayerGlyph(
+                            kind = "play",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(25.dp)
+                            size = 25.dp
                         )
                     }
                 }

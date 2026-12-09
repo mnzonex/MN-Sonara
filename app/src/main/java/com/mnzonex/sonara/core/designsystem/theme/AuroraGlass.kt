@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -160,6 +161,41 @@ fun GlassIconButton(
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+
+@Composable
+fun GlassResourceIconButton(
+    onClick: () -> Unit,
+    iconRes: Int,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    size: Dp = 46.dp,
+    iconSize: Dp = 21.dp
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.size(size),
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.19f)
+        else MaterialTheme.colorScheme.surface.copy(alpha = 0.70f),
+        border = BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f)
+        ),
+        shadowElevation = if (selected) 3.dp else 1.dp
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(iconRes),
                 contentDescription = contentDescription,
                 tint = if (selected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,

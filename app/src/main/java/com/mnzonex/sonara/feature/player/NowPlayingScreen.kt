@@ -1,6 +1,12 @@
 ﻿package com.mnzonex.sonara.feature.player
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -203,6 +209,33 @@ fun NowPlayingScreen(
     var playlistNameDraft by remember { mutableStateOf("") }
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    var downloadPermissionPending by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (downloadPermissionPending) {
+            if (!granted) {
+                Toast.makeText(
+                    context,
+                    "Enable Sonara notifications to see download progress in the status bar.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            onDownload()
+            downloadPermissionPending = false
+        }
+    }
+    val startDownload: () -> Unit = {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            downloadPermissionPending = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            onDownload()
+        }
+    }
     var lyrics by remember(playback.currentTrackId) { mutableStateOf<Lyrics>(Lyrics.None()) }
     var lyricsLoading by remember(playback.currentTrackId) { mutableStateOf(false) }
     var lyricsError by remember(playback.currentTrackId) { mutableStateOf<String?>(null) }
@@ -390,7 +423,7 @@ fun NowPlayingScreen(
                     }
                     if (videoId != null) {
                         IconButton(
-                            onClick = onDownload,
+                            onClick = startDownload,
                             enabled = downloadState?.state != DownloadEntity.COMPLETE &&
                                 downloadState?.state != DownloadEntity.RUNNING &&
                                 downloadState?.state != DownloadEntity.QUEUED,

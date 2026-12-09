@@ -22,9 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
-import com.mnzonex.sonara.core.designsystem.theme.GlassIconButton
+import com.mnzonex.sonara.core.designsystem.theme.GlassResourceIconButton
 import com.mnzonex.sonara.core.designsystem.theme.GlassSectionTitle
 import com.mnzonex.sonara.feature.player.TrackArtwork
 import com.mnzonex.sonara.source.youtube.model.AlbumItem
@@ -106,9 +104,9 @@ fun YouTubeMusicHomeTab(
                         letterSpacing = 1.25.sp
                     )
                 }
-                GlassIconButton(
+                GlassResourceIconButton(
                     onClick = { onSearch("") },
-                    icon = Icons.Outlined.Search,
+                    iconRes = R.drawable.ph_magnifying_glass,
                     contentDescription = "Search music",
                     size = 42.dp,
                     iconSize = 21.dp
@@ -118,16 +116,27 @@ fun YouTubeMusicHomeTab(
 
         if (selectedCategory != null) {
             item(key = "sonara-category-back") {
-                Text(
-                    "‹  Your music",
+                Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(9.dp))
                         .clickable(onClick = onBackFromCategory)
                         .padding(vertical = 5.dp, horizontal = 2.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    androidx.compose.material3.Icon(
+                        painterResource(R.drawable.ph_caret_left),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Text(
+                        "Your music",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         } else if (shortcuts.isNotEmpty()) {
             item(key = "sonara-moods") {

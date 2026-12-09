@@ -43,12 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.Search
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
-import com.mnzonex.sonara.core.designsystem.theme.GlassIconButton
+import com.mnzonex.sonara.core.designsystem.theme.GlassResourceIconButton
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.feature.home.HomeViewModel
@@ -99,14 +95,24 @@ fun PlaylistsTab(
                 )
             }
             if (selectedPlaylistId != null) {
-                TextButton(onClick = { selectedPlaylistId = null }) { Text("Done") }
+                TextButton(onClick = { selectedPlaylistId = null }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ph_caret_left),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text("Playlists")
+                    }
+                }
             } else {
-                GlassIconButton(
+                GlassResourceIconButton(
                     onClick = {
                         nameDraft = ""
                         showCreateDialog = true
                     },
-                    icon = Icons.Filled.Add,
+                    iconRes = R.drawable.ph_plus,
                     contentDescription = "Create playlist",
                     selected = true,
                     size = 50.dp,
@@ -125,7 +131,7 @@ fun PlaylistsTab(
                 placeholder = { Text("Find a playlist") },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.Search,
+                        painterResource(R.drawable.ph_magnifying_glass),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
@@ -417,7 +423,7 @@ private fun PlaylistLine(
                 Box {
                     IconButton(onClick = { expanded = true }) {
                         Icon(
-                            imageVector = Icons.Filled.MoreVert,
+                            painterResource(R.drawable.ph_dots_three_vertical),
                             contentDescription = "Playlist actions",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(21.dp)
