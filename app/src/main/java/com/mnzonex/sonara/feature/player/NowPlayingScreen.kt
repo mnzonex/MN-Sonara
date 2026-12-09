@@ -456,11 +456,15 @@ fun NowPlayingScreen(
                 }
 
                 val lyricsExpanded = panelExpanded && selectedPanel == PlayerPanel.LYRICS
+                val compactPlayer = panelExpanded && !lyricsExpanded
                 Column(
                     modifier = Modifier
                         .weight(if (lyricsExpanded) 0.18f else 1f)
                         .fillMaxWidth()
-                        .then(if (lyricsExpanded) Modifier else Modifier.verticalScroll(rememberScrollState())),
+                        .then(
+                            if (lyricsExpanded || panelExpanded) Modifier
+                            else Modifier.verticalScroll(rememberScrollState())
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Column(
@@ -526,9 +530,9 @@ fun NowPlayingScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 300.dp)
+                                .heightIn(max = if (compactPlayer) 205.dp else 300.dp)
                                 .aspectRatio(1f)
-                                .padding(horizontal = 7.dp)
+                                .padding(horizontal = if (compactPlayer) 54.dp else 7.dp)
                                 .clip(artworkShape)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, artworkShape),
@@ -540,15 +544,15 @@ fun NowPlayingScreen(
                                 description = "Artwork for ${playback.title ?: "this song"}",
                                 modifier = Modifier.fillMaxSize(),
                                 shape = RoundedCornerShape(0.dp),
-                                contentScale = ContentScale.Fit
+                                contentScale = ContentScale.Crop
                             )
                         }
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(if (compactPlayer) 10.dp else 22.dp))
                         Text(
                             playback.title ?: "Unknown title",
                             color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 24.sp,
-                            lineHeight = 30.sp,
+                            fontSize = if (compactPlayer) 20.sp else 24.sp,
+                            lineHeight = if (compactPlayer) 25.sp else 30.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -563,17 +567,19 @@ fun NowPlayingScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        SyncedLyricStrip(
-                            trackId = playback.currentTrackId.orEmpty(),
-                            lyrics = lyrics,
-                            progressState = progressState,
-                            offsetMs = 0L,
-                            isPlaying = playback.isPlaying,
-                            onOpen = {
-                                selectedPanel = PlayerPanel.LYRICS
-                                panelExpanded = true
-                            }
-                        )
+                        if (!panelExpanded) {
+                            SyncedLyricStrip(
+                                trackId = playback.currentTrackId.orEmpty(),
+                                lyrics = lyrics,
+                                progressState = progressState,
+                                offsetMs = 0L,
+                                isPlaying = playback.isPlaying,
+                                onOpen = {
+                                    selectedPanel = PlayerPanel.LYRICS
+                                    panelExpanded = true
+                                }
+                            )
+                        }
                         }
                     }
 
@@ -597,7 +603,7 @@ fun NowPlayingScreen(
                     GlassPanel(
                         modifier = Modifier.fillMaxWidth().then(
                             if (lyricsExpanded) Modifier.weight(0.82f).fillMaxHeight()
-                            else Modifier.heightIn(max = 230.dp)
+                            else Modifier.heightIn(max = if (selectedPanel == PlayerPanel.SOUND) 190.dp else 215.dp)
                         ),
                         shape = RoundedCornerShape(28.dp),
                         borderAlpha = 0.28f,
@@ -796,7 +802,7 @@ private fun PlayerPanelAction(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(68.dp),
+        modifier = modifier.height(58.dp),
         shape = RoundedCornerShape(18.dp),
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
             else MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
@@ -818,14 +824,14 @@ private fun PlayerPanelAction(
                 tint = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                     else if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
             Text(
                 label,
                 color = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                     else if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1
             )

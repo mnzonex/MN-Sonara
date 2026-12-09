@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mnzonex.sonara.BuildConfig
 import com.mnzonex.sonara.R
-import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.feature.home.HomeViewModel
 
 private enum class SettingsPage { MAIN, ABOUT }
@@ -239,17 +238,16 @@ private fun SettingsSection(
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.25.sp
         )
-        GlassPanel(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            borderAlpha = 0.18f,
-            elevation = 3.dp
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(15.dp)
-            ) { content() }
-        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) { content() }
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(top = 3.dp)
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f))
+        )
     }
 }
 
