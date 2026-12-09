@@ -1,5 +1,9 @@
 package com.mnzonex.sonara.core.player
 
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -22,6 +26,9 @@ class SonaraPlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
     @Volatile private var audioCache: SimpleCache? = null
+    private var audioManager: AudioManager? = null
+    private var audioEffectsController: SonaraAudioEffectsController? = null
+    private var audioDeviceCallback: AudioDeviceCallback? = null
 
     private val fadeHandler = Handler(Looper.getMainLooper())
     private var fadeRunnable: Runnable? = null
@@ -56,6 +63,21 @@ class SonaraPlaybackService : MediaSessionService() {
                 setHandleAudioBecomingNoisy(true)
             }
 
+        // Effects must attach to this player's AudioTrack session, never the device-wide
+        // output mix. The generated ID is retained by ExoPlayer for its lifetime.
+        val manager = getSystemService(AUDIO_SERVICE) as AudioManager
+        audioManager = manager
+        val sessionId = manager.generateAudioSessionId()
+        if (sessionId > 0) {
+            runCatching { exoPlayer.setAudioSessionId(sessionId) }
+                .onSuccess {
+                    audioEffectsController = SonaraAudioEffectsController(this, sessionId).also {
+                        it.updateOutputRoute(isHeadphoneRouteConnected(manager))
+                    }
+                }
+        }
+        registerAudioDeviceCallback(manager)
+
         installTrackFadeIn(exoPlayer)
         player = exoPlayer
         mediaSession = MediaSession.Builder(this, exoPlayer).build()
@@ -74,6 +96,36 @@ class SonaraPlaybackService : MediaSessionService() {
             StandaloneDatabaseProvider(this)
         ).also { audioCache = it }
     }
+
+    private fun registerAudioDeviceCallback(manager: AudioManager) {
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                audioEffectsController?.updateOutputRoute(isHeadphoneRouteConnected(manager))
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                audioEffectsController?.updateOutputRoute(isHeadphoneRouteConnected(manager))
+            }
+        }
+        audioDeviceCallback = callback
+        manager.registerAudioDeviceCallback(callback, fadeHandler)
+    }
+
+    private fun isHeadphoneRouteConnected(manager: AudioManager): Boolean =
+        manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
+            val name = device.productName.toString().lowercase()
+            when (device.type) {
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_HEARING_AID -> true
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO ->
+                    !name.contains("speaker") && !name.contains("soundbar")
+                else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    device.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+            }
+        }
 
     private fun installTrackFadeIn(exoPlayer: ExoPlayer) {
         exoPlayer.addListener(object : Player.Listener {
@@ -142,6 +194,14 @@ class SonaraPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         fadeRunnable?.let(fadeHandler::removeCallbacks)
         fadeRunnable = null
+
+        audioDeviceCallback?.let { callback ->
+            audioManager?.unregisterAudioDeviceCallback(callback)
+        }
+        audioDeviceCallback = null
+        audioEffectsController?.close()
+        audioEffectsController = null
+        audioManager = null
 
         mediaSession?.release()
         mediaSession = null

@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -44,9 +45,14 @@ class LyricsRepository(
         val cached = cache.get(track.id)
         val now = System.currentTimeMillis()
         val cacheMatchesSource = preference == LyricsSource.Auto || cached?.source == preference.key
-        if (!refresh && cached != null && cacheMatchesSource &&
-            (cached.text != null || now - cached.fetchedAtEpochMs < NEGATIVE_CACHE_TTL_MS)
-        ) {
+        val cachedLyricsAreFresh = when {
+            cached?.text == null -> cached != null &&
+                now - cached.fetchedAtEpochMs < NEGATIVE_CACHE_TTL_MS
+            preference != LyricsSource.Auto -> true
+            cached.source == LyricsSource.YouTubeMusic.key && cached.isSynced -> true
+            else -> now - cached.fetchedAtEpochMs < AUTO_FALLBACK_CACHE_TTL_MS
+        }
+        if (!refresh && cached != null && cacheMatchesSource && cachedLyricsAreFresh) {
             return Result(toLyrics(cached, track), cached.offsetMs)
         }
 
@@ -143,7 +149,9 @@ class LyricsRepository(
                 LyricsSource.Lrclib -> lrclib(query)
                 LyricsSource.KuGou -> kuGou.find(query)
                 LyricsSource.Unison -> unison.find(query)
-                LyricsSource.YouTubeMusic -> youtubeLyrics(query)
+                LyricsSource.YouTubeMusic -> withTimeoutOrNull(YOUTUBE_LYRICS_TIMEOUT_MS) {
+                    youtubeLyrics(query)
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -236,15 +244,21 @@ class LyricsRepository(
     }
 
     companion object {
-        private const val NEGATIVE_CACHE_TTL_MS = 24 * 60 * 60 * 1000L
+        // Retry a no-result cache soon enough to recover after a temporary offline period.
+        private const val NEGATIVE_CACHE_TTL_MS = 30 * 60 * 1000L
+        private const val AUTO_FALLBACK_CACHE_TTL_MS = 12 * 60 * 60 * 1000L
+        private const val YOUTUBE_LYRICS_TIMEOUT_MS = 4_500L
+        // YouTube Music is the primary match because its lyrics Browse ID belongs to
+        // the exact playing video. Other providers run in parallel as fallbacks; a timed
+        // fallback can still beat YTM plain text when it arrives.
         private val AUTO_ORDER = listOf(
+            LyricsSource.YouTubeMusic,
             LyricsSource.BetterLyrics,
             LyricsSource.LyricsPlus,
             LyricsSource.Unison,
             LyricsSource.Lrclib,
             LyricsSource.KuGou,
-            LyricsSource.SimpMusic,
-            LyricsSource.YouTubeMusic
+            LyricsSource.SimpMusic
         )
     }
 }

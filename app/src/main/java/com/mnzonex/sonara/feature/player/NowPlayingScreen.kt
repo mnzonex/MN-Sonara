@@ -41,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,16 +59,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -81,10 +88,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import android.os.SystemClock
+import android.graphics.Paint as AndroidPaint
 import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.designsystem.theme.AuroraBackdrop
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
@@ -178,22 +188,12 @@ fun NowPlayingScreen(
     var playlistNameDraft by remember { mutableStateOf("") }
 
     val context = androidx.compose.ui.platform.LocalContext.current
-    val lyricsScope = rememberCoroutineScope()
-    val lyricPreferences = remember(context) {
-        context.getSharedPreferences("sonara_lyrics", android.content.Context.MODE_PRIVATE)
-    }
-    var lyricsSourceSelection by remember(lyricPreferences) {
-        mutableStateOf(LyricsSource.fromKey(lyricPreferences.getString("source", "auto")))
-    }
     var lyrics by remember(playback.currentTrackId) { mutableStateOf<Lyrics>(Lyrics.None()) }
     var lyricsLoading by remember(playback.currentTrackId) { mutableStateOf(false) }
     var lyricsError by remember(playback.currentTrackId) { mutableStateOf<String?>(null) }
-    var lyricsOffsetMs by remember(playback.currentTrackId) { mutableLongStateOf(0L) }
     var lyricsRefreshToken by remember(playback.currentTrackId) { androidx.compose.runtime.mutableIntStateOf(0) }
-
-    LaunchedEffect(lyricsSourceSelection) {
-        lyricPreferences.edit { putString("source", lyricsSourceSelection.key) }
-    }
+    var lyricsRefreshRequested by remember(playback.currentTrackId) { mutableStateOf(false) }
+    val canOpenLyrics = lyricsLoading || lyrics !is Lyrics.None
 
     // Load lyrics as the selected song starts. The Room cache makes reopening the player instant;
     // the network lookup never blocks artwork, metadata, or audio preparation.
@@ -203,19 +203,19 @@ fun NowPlayingScreen(
         currentTrack.artist,
         currentTrack.album,
         currentTrack.playbackUri,
-        lyricsSourceSelection,
         lyricsRefreshToken
     ) {
+        val forceRefresh = lyricsRefreshRequested
+        lyricsRefreshRequested = false
         lyricsLoading = true
         lyricsError = null
         try {
             val result = lyricsRepository.get(
                 currentTrack,
-                preference = lyricsSourceSelection,
-                refresh = lyricsRefreshToken > 0
+                preference = LyricsSource.Auto,
+                refresh = forceRefresh
             )
             lyrics = result.lyrics
-            lyricsOffsetMs = result.offsetMs
             if (result.lyrics is Lyrics.None) {
                 lyricsError = "No lyrics were found for this track. Try another source."
             }
@@ -389,6 +389,40 @@ fun NowPlayingScreen(
                             },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        if (panelExpanded && selectedPanel == PlayerPanel.LYRICS) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                TrackArtwork(
+                                    artworkUri = playback.artworkUri,
+                                    sourceUri = playback.sourceUri,
+                                    description = "Artwork for ${playback.title ?: "this song"}",
+                                    modifier = Modifier.size(58.dp).clip(RoundedCornerShape(10.dp)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        playback.title ?: "Unknown title",
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        playback.artist?.takeIf(String::isNotBlank) ?: "Unknown artist",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text("LYRICS", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
                         val artworkShape = RoundedCornerShape(20.dp)
                         Box(
                             modifier = Modifier
@@ -434,13 +468,14 @@ fun NowPlayingScreen(
                             trackId = playback.currentTrackId.orEmpty(),
                             lyrics = lyrics,
                             progressState = progressState,
-                            offsetMs = lyricsOffsetMs,
+                            offsetMs = 0L,
                             isPlaying = playback.isPlaying,
                             onOpen = {
                                 selectedPanel = PlayerPanel.LYRICS
                                 panelExpanded = true
                             }
                         )
+                        }
                     }
 
                     Spacer(Modifier.height(8.dp))
@@ -460,7 +495,7 @@ fun NowPlayingScreen(
                 if (panelExpanded) {
                     GlassPanel(
                         modifier = Modifier.fillMaxWidth().heightIn(
-                            max = if (selectedPanel == PlayerPanel.LYRICS) 360.dp else 230.dp
+                            max = if (selectedPanel == PlayerPanel.LYRICS) 560.dp else 230.dp
                         ),
                         shape = RoundedCornerShape(28.dp),
                         borderAlpha = 0.28f,
@@ -486,18 +521,12 @@ fun NowPlayingScreen(
                                     lyrics = lyrics,
                                     loading = lyricsLoading,
                                     error = lyricsError,
-                                    selectedSource = lyricsSourceSelection,
                                     progressState = progressState,
-                                    offsetMs = lyricsOffsetMs,
                                     isPlaying = playback.isPlaying,
-                                    onSourceSelected = { lyricsSourceSelection = it },
-                                    onOffsetChanged = { newOffset ->
-                                        lyricsOffsetMs = newOffset
-                                        lyricsScope.launch {
-                                            lyricsRepository.setOffset(currentTrack.id, newOffset)
-                                        }
+                                    onRefresh = {
+                                        lyricsRefreshRequested = true
+                                        lyricsRefreshToken++
                                     },
-                                    onRefresh = { lyricsRefreshToken++ },
                                     onSeekTo = onSeekTo
                                 )
                                 PlayerPanel.UP_NEXT -> UpNextPanel(
@@ -533,6 +562,7 @@ fun NowPlayingScreen(
                         GlassPlayerChip(
                             label = panel.label,
                             selected = selectedPanel == panel && panelExpanded,
+                            enabled = panel != PlayerPanel.LYRICS || canOpenLyrics,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 if (selectedPanel == panel && panelExpanded) {
@@ -628,14 +658,38 @@ private fun GlassPlayerChip(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    GlassChip(
-        label = label,
-        selected = selected,
-        onClick = onClick,
-        modifier = modifier
-    )
+    if (enabled) {
+        GlassChip(
+            label = label,
+            selected = selected,
+            onClick = onClick,
+            modifier = modifier
+        )
+    } else {
+        Surface(
+            modifier = modifier,
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            shadowElevation = 0.dp
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -975,6 +1029,150 @@ internal fun PlayerGlyph(
 }
 
 @Composable
+private fun PlayerSeekBar(
+    trackId: String?,
+    durationMs: Long,
+    progressState: StateFlow<PlaybackProgress>,
+    onSeekTo: (Long) -> Unit
+) {
+    // Read the clock only inside Canvas drawing. Playback ticks invalidate drawing, not
+    // composition or measurement of the surrounding transport controls.
+    val elapsedSecondFlow = remember(progressState) {
+        progressState
+            .map { it.positionMs / 1_000L }
+            .distinctUntilChanged()
+    }
+    val elapsedSecond = elapsedSecondFlow.collectAsState(initial = 0L)
+    val sliderPosition = remember(trackId) { mutableFloatStateOf(0f) }
+    val isSeeking = remember(trackId) { mutableStateOf(false) }
+    val duration = durationMs.coerceAtLeast(0L)
+    val maxPosition = duration.coerceAtLeast(1L).toFloat()
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val horizontalPaddingPx = with(density) { 9.dp.toPx() }
+    val trackHeightPx = with(density) { 4.dp.toPx() }
+    val thumbRadiusPx = with(density) { 5.5.dp.toPx() }
+    val labelBaselinePx = with(density) { 60.dp.toPx() }
+    val labelFontSizePx = with(density) { 12.sp.toPx() }
+    val durationLabel = remember(duration) { formatTime(duration) }
+    val labelPaint = remember(density) {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            textSize = labelFontSizePx
+            typeface = android.graphics.Typeface.create(
+                "sans-serif",
+                android.graphics.Typeface.NORMAL
+            )
+        }
+    }
+    val labelColor = colors.onBackground.copy(alpha = 0.58f).toArgb()
+    val primaryColor = colors.primary
+    val trackColor = colors.surfaceVariant
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .then(
+                if (duration > 0L) {
+                    Modifier.pointerInput(trackId, duration) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val startX = horizontalPaddingPx
+                            val endX = (size.width - horizontalPaddingPx)
+                                .coerceAtLeast(startX + 1f)
+                            val usableWidth = (endX - startX).coerceAtLeast(1f)
+                            fun valueAt(x: Float): Float {
+                                val fraction = ((x - startX) / usableWidth).coerceIn(0f, 1f)
+                                return fraction * maxPosition
+                            }
+
+                            isSeeking.value = true
+                            sliderPosition.floatValue = valueAt(down.position.x)
+                            down.consume()
+                            var released = false
+                            try {
+                                while (!released) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: break
+                                    sliderPosition.floatValue = valueAt(change.position.x)
+                                    change.consume()
+                                    released = !change.pressed
+                                }
+                                if (released) onSeekTo(sliderPosition.floatValue.toLong())
+                            } finally {
+                                isSeeking.value = false
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .semantics {
+                contentDescription = "Seek position"
+                setProgress { target ->
+                    val value = target.coerceIn(0f, maxPosition)
+                    sliderPosition.floatValue = value
+                    onSeekTo(value.toLong())
+                    true
+                }
+            }
+    ) {
+        val startX = horizontalPaddingPx
+        val endX = (size.width - horizontalPaddingPx).coerceAtLeast(startX + 1f)
+        val centerY = with(density) { 21.dp.toPx() }
+        val currentPositionMs = if (isSeeking.value) {
+            sliderPosition.floatValue.toLong()
+        } else {
+            elapsedSecond.value * 1_000L
+        }
+        val fraction = (currentPositionMs.toFloat() / maxPosition).coerceIn(0f, 1f)
+        val thumbX = startX + (endX - startX) * fraction
+        val trackStart = Offset(startX, centerY)
+        val trackEnd = Offset(endX, centerY)
+
+        drawLine(
+            color = trackColor,
+            start = trackStart,
+            end = trackEnd,
+            strokeWidth = trackHeightPx,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = primaryColor.copy(alpha = 0.42f),
+            start = trackStart,
+            end = Offset(thumbX, centerY),
+            strokeWidth = trackHeightPx,
+            cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = primaryColor,
+            radius = thumbRadiusPx,
+            center = Offset(thumbX, centerY)
+        )
+
+        labelPaint.color = labelColor
+        labelPaint.textSize = labelFontSizePx
+        labelPaint.textAlign = AndroidPaint.Align.LEFT
+        val nativeCanvas = drawContext.canvas.nativeCanvas
+        nativeCanvas.drawText(
+            formatTime(currentPositionMs),
+            0f,
+            labelBaselinePx,
+            labelPaint
+        )
+        labelPaint.textAlign = AndroidPaint.Align.RIGHT
+        nativeCanvas.drawText(
+            durationLabel,
+            size.width,
+            labelBaselinePx,
+            labelPaint
+        )
+    }
+}
+
+@Composable
 private fun PlayerTransportControls(
     playback: PlaybackSnapshot,
     progressState: StateFlow<PlaybackProgress>,
@@ -986,15 +1184,6 @@ private fun PlayerTransportControls(
     onCycleRepeatMode: () -> Unit
 ) {
     val duration = playback.durationMs.coerceAtLeast(0L)
-    val progress by progressState.collectAsState()
-    var sliderPosition by remember(playback.currentTrackId) {
-        mutableFloatStateOf(progress.positionMs.toFloat())
-    }
-    var isSeeking by remember { mutableStateOf(false) }
-
-    LaunchedEffect(progress.positionMs, isSeeking, playback.currentTrackId) {
-        if (!isSeeking) sliderPosition = progress.positionMs.toFloat()
-    }
 
     GlassPanel(
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -1005,35 +1194,12 @@ private fun PlayerTransportControls(
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        Slider(
-            value = sliderPosition.coerceIn(0f, duration.coerceAtLeast(1L).toFloat()),
-            onValueChange = {
-                isSeeking = true
-                sliderPosition = it
-            },
-            onValueChangeFinished = {
-                onSeekTo(sliderPosition.toLong())
-                isSeeking = false
-            },
-            enabled = duration > 0L,
-            valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-            modifier = Modifier.semantics { contentDescription = "Seek position" }
+        PlayerSeekBar(
+            trackId = playback.currentTrackId,
+            durationMs = duration,
+            progressState = progressState,
+            onSeekTo = onSeekTo
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                formatTime(if (isSeeking) sliderPosition.toLong() else progress.positionMs),
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
-                fontSize = 12.sp
-            )
-            Text(
-                formatTime(duration),
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f),
-                fontSize = 12.sp
-            )
-        }
 
         Spacer(Modifier.height(13.dp))
         Row(
@@ -1276,61 +1442,55 @@ private fun SynchronizedLyricsPanel(
     lyrics: Lyrics,
     loading: Boolean,
     error: String?,
-    selectedSource: LyricsSource,
     progressState: StateFlow<PlaybackProgress>,
-    offsetMs: Long,
     isPlaying: Boolean,
-    onSourceSelected: (LyricsSource) -> Unit,
-    onOffsetChanged: (Long) -> Unit,
     onRefresh: () -> Unit,
     onSeekTo: (Long) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val sourceLabel = when (lyrics.source) {
+        "youtube" -> "YouTube Music"
+        "betterlyrics" -> "BetterLyrics"
+        "lyricsplus" -> "LyricsPlus"
+        "lrclib" -> "LRCLIB"
+        "kugou" -> "KuGou"
+        "unison" -> "Unison"
+        "simpmusic" -> "SimpMusic"
+        else -> "Automatic search"
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            LyricsSource.entries.forEach { source ->
-                GlassChip(
-                    label = source.label,
-                    selected = selectedSource == source,
-                    onClick = { onSourceSelected(source) },
-                    compact = true
-                )
-            }
-        }
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = when (lyrics) {
-                        is Lyrics.Synced -> if (lyrics.wordLevel) "WORD-SYNCED LYRICS" else "LINE-SYNCED LYRICS"
-                        is Lyrics.Plain -> "PLAIN LYRICS"
-                        is Lyrics.None -> "SING ALONG"
+                        is Lyrics.Synced -> if (lyrics.wordLevel) "WORD-SYNCED LYRICS" else "SYNCED LYRICS"
+                        is Lyrics.Plain -> "LYRICS"
+                        is Lyrics.None -> "SONG LYRICS"
                     },
-                    color = colors.primary.copy(alpha = 0.92f),
-                    fontSize = 9.sp,
+                    color = colors.primary,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
+                    letterSpacing = 1.15.sp
                 )
                 Text(
-                    text = lyrics.source.takeIf { it.isNotBlank() && it != "none" }
-                        ?.replaceFirstChar { it.uppercase() }
-                        ?: "Automatic source selection",
-                    color = colors.onSurfaceVariant.copy(alpha = 0.70f),
-                    fontSize = 10.sp
+                    text = if (loading && lyrics is Lyrics.None) "Searching YouTube Music first · checking alternatives"
+                    else if (lyrics is Lyrics.None) "YouTube Music · automatic fallback"
+                    else "$sourceLabel · ${if (lyrics is Lyrics.Synced) "matched to playback" else "not time-synced"}",
+                    color = colors.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             TextButton(onClick = onRefresh, enabled = !loading) {
-                Text(if (loading) "Loading…" else "Refresh")
+                Text(if (loading) "Searching…" else "Refresh")
             }
         }
 
@@ -1339,24 +1499,24 @@ private fun SynchronizedLyricsPanel(
                 trackId = trackId,
                 lyrics = lyrics,
                 progressState = progressState,
-                offsetMs = offsetMs,
+                offsetMs = 0L,
                 isPlaying = isPlaying,
                 onSeekTo = onSeekTo
             )
             is Lyrics.Plain -> {
                 val lines = remember(lyrics.text) { lyrics.text.replace("\r", "").lines() }
                 androidx.compose.foundation.lazy.LazyColumn(
-                    modifier = Modifier.fillMaxWidth().height(250.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
+                    modifier = Modifier.fillMaxWidth().height(420.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 18.dp)
                 ) {
                     items(lines) { line ->
                         if (line.isNotBlank()) {
                             Text(
                                 line,
                                 color = colors.onSurface,
-                                fontSize = 17.sp,
-                                lineHeight = 25.sp,
+                                fontSize = 18.sp,
+                                lineHeight = 28.sp,
                                 fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
@@ -1364,62 +1524,31 @@ private fun SynchronizedLyricsPanel(
                         }
                     }
                 }
-                Text(
-                    "These lyrics are not time-synced.",
-                    color = colors.onSurfaceVariant.copy(alpha = 0.62f),
-                    fontSize = 10.sp,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                )
             }
-
             is Lyrics.None -> {
                 Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 135.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (loading) {
                         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.height(9.dp))
-                        Text("Searching lyrics sources…", color = colors.onSurfaceVariant, fontSize = 12.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Text("Finding the best match for this song…", color = colors.onSurfaceVariant, fontSize = 12.sp)
                     } else {
                         Text(
-                            error ?: "No lyrics found for this track.",
+                            error ?: "No lyrics found for this song.",
                             color = colors.onSurfaceVariant,
                             textAlign = TextAlign.Center,
-                            fontSize = 13.sp
+                            fontSize = 14.sp
                         )
-                        TextButton(onClick = onRefresh) { Text("Try again") }
+                        TextButton(onClick = onRefresh) { Text("Search again") }
                     }
                 }
             }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End
-        ) {
-            Text("SYNC", color = colors.onSurfaceVariant.copy(alpha = 0.65f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.size(8.dp))
-            TextButton(
-                onClick = { onOffsetChanged(offsetMs - 250L) },
-                enabled = offsetMs > -15_000L
-            ) { Text("−0.25s") }
-            Text(
-                String.format(Locale.ROOT, "%+.2fs", offsetMs / 1000.0),
-                color = colors.primary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            TextButton(
-                onClick = { onOffsetChanged(offsetMs + 250L) },
-                enabled = offsetMs < 15_000L
-            ) { Text("+0.25s") }
-        }
     }
 }
-
 /** Isolates the high-frequency lyrics clock from source chips, controls and the rest of the player panel. */
 @Composable
 private fun SyncedLyricsList(
@@ -1436,16 +1565,17 @@ private fun SyncedLyricsList(
     }
     val colors = MaterialTheme.colorScheme
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val centerOffsetPx = with(LocalDensity.current) { 190.dp.roundToPx() }
 
-    LaunchedEffect(trackId, activeIndex) {
+    LaunchedEffect(trackId, activeIndex, centerOffsetPx) {
         if (activeIndex >= 0) {
-            listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
+            listState.animateScrollToItem(activeIndex, scrollOffset = -centerOffsetPx)
         }
     }
 
     androidx.compose.foundation.lazy.LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxWidth().height(250.dp),
+        modifier = Modifier.fillMaxWidth().height(420.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 20.dp)
     ) {
