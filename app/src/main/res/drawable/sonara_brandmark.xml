@@ -6,10 +6,10 @@
     android:viewportWidth="256"
     android:viewportHeight="256">
     <group
-        android:translateX="17"
-        android:translateY="-8"
-        android:scaleX="0.78"
-        android:scaleY="0.78">
+        android:translateX="30"
+        android:translateY="0"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
         <path android:pathData="M184,43 C147,29 102,42 78,70 C49,103 55,139 84,161 C103,176 128,184 151,193 C177,204 193,218 188,241 C182,268 150,282 120,272 C102,266 88,254 77,238 L52,259 C69,283 93,300 121,306 C165,316 210,294 221,257 C233,215 202,186 165,170 C135,157 101,149 96,127 C91,107 108,87 131,79 C155,71 178,80 194,98 L221,76 C212,61 200,50 184,43 Z">
             <aapt:attr name="android:fillColor">
                 <gradient

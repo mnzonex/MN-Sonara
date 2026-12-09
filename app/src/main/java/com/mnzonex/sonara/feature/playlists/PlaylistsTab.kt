@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
@@ -49,6 +50,7 @@ import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.feature.home.HomeViewModel
 import com.mnzonex.sonara.feature.home.TrackRow
+import com.mnzonex.sonara.feature.player.TrackArtwork
 import kotlinx.coroutines.flow.flowOf
 
 @Composable
@@ -173,6 +175,7 @@ fun PlaylistsTab(
                     items(visiblePlaylists, key = { it.id }) { playlist ->
                         PlaylistLine(
                             playlist = playlist,
+                            viewModel = viewModel,
                             onOpen = { selectedPlaylistId = playlist.id },
                             onRename = {
                                 editingPlaylist = playlist
@@ -198,11 +201,57 @@ fun PlaylistsTab(
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     item {
-                        Text(
-                            playlist?.name.orEmpty(),
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                            fontSize = 13.sp
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            selectedTracks.firstOrNull()?.let { first ->
+                                TrackArtwork(
+                                    artworkUri = first.artworkUri,
+                                    sourceUri = first.playbackUri,
+                                    description = "Cover art for ${playlist?.name ?: "playlist"}",
+                                    modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f),
+                                    shape = RoundedCornerShape(22.dp),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                )
+                            }
+                            Text(
+                                playlist?.name.orEmpty(),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${selectedTracks.size} songs",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                            if (selectedTracks.isNotEmpty()) {
+                                Surface(
+                                    onClick = {
+                                        viewModel.play(selectedTracks.first())
+                                        onOpenNowPlaying()
+                                    },
+                                    modifier = Modifier.size(48.dp),
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shadowElevation = 3.dp
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            painterResource(R.drawable.ph_play),
+                                            contentDescription = "Play playlist",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(23.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     items(selectedTracks, key = { it.id }) { track ->
                         TrackRow(
@@ -304,8 +353,28 @@ fun PlaylistsTab(
 }
 
 @Composable
+private fun PlaylistCover(
+    playlist: MusicPlaylist,
+    viewModel: HomeViewModel,
+    modifier: Modifier = Modifier
+) {
+    val trackFlow = remember(playlist.id) { viewModel.observePlaylistTracks(playlist.id) }
+    val tracks by trackFlow.collectAsState(initial = emptyList())
+    val first = tracks.firstOrNull()
+    TrackArtwork(
+        artworkUri = first?.artworkUri,
+        sourceUri = first?.playbackUri,
+        description = "Cover art for ${playlist.name}",
+        modifier = modifier,
+        shape = RoundedCornerShape(15.dp),
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+    )
+}
+
+@Composable
 private fun PlaylistLine(
     playlist: MusicPlaylist,
+    viewModel: HomeViewModel,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
@@ -316,15 +385,11 @@ private fun PlaylistLine(
             modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(15.dp)),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(15.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text("\u266B", color = MaterialTheme.colorScheme.primary, fontSize = 26.sp)
-                }
-            }
+            PlaylistCover(
+                playlist = playlist,
+                viewModel = viewModel,
+                modifier = Modifier.size(60.dp)
+            )
             Column(
                 modifier = Modifier.weight(1f).clickable(onClick = onOpen).padding(start = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)

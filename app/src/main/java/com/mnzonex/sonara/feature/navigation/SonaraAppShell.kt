@@ -61,6 +61,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import com.mnzonex.sonara.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,12 +91,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private enum class SonaraTab(
     val label: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector
+    val icon: Int
 ) {
-    HOME("Home", Icons.Outlined.Home),
-    LIBRARY("Library", Icons.Outlined.FavoriteBorder),
-    PLAYLISTS("Playlists", Icons.Outlined.Menu),
-    SETTINGS("Settings", Icons.Outlined.Settings)
+    HOME("Home", R.drawable.ph_house_simple),
+    LIBRARY("Library", R.drawable.ph_music_note),
+    PLAYLISTS("Playlists", R.drawable.ph_playlist),
+    SETTINGS("Settings", R.drawable.ph_gear_six)
 }
 
 @Composable
@@ -310,9 +312,9 @@ fun SonaraAppShell(
                                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp)
                                 ) {
                                     Icon(
-                                        imageVector = tab.icon,
+                                        painter = painterResource(tab.icon),
                                         contentDescription = tab.label,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(21.dp),
                                         tint = tint
                                     )
                                     Text(
