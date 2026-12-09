@@ -76,6 +76,7 @@ fun MusicArtworkPlaceholder(
             modifier = Modifier.fillMaxSize(0.28f)
         )
     }
+}
 
 @Composable
 fun TrackArtwork(
