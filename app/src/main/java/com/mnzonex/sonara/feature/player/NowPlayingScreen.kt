@@ -970,20 +970,6 @@ private fun RelatedPanel(
                     Icon(painterResource(R.drawable.ph_play), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
                 }
             }
-            if (isYouTubeMusic && songs.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onShowRelated)
-                        .padding(horizontal = 10.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(painterResource(R.drawable.ph_waveform), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
-                    Text("Explore related tracks", modifier = Modifier.weight(1f).padding(start = 10.dp), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Icon(painterResource(R.drawable.ph_caret_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                }
-            }
         }
     }
 }
@@ -1059,6 +1045,36 @@ private fun UpNextPanel(
                         modifier = Modifier.size(19.dp)
                     )
                 }
+            }
+        }
+        if (isYouTubeMusic && songs.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onShowRelated)
+                    .padding(horizontal = 10.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painterResource(R.drawable.ph_waveform),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(19.dp)
+                )
+                Text(
+                    "Explore related tracks",
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Icon(
+                    painterResource(R.drawable.ph_caret_right),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
