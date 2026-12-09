@@ -1086,107 +1086,21 @@ internal fun PlayerGlyph(
     tint: Color,
     size: Dp = 23.dp
 ) {
-    Canvas(Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = this.size.minDimension * 0.09f
-        when (kind) {
-            "play" -> {
-                val path = Path().apply {
-                    moveTo(w * 0.28f, h * 0.16f)
-                    lineTo(w * 0.82f, h * 0.5f)
-                    lineTo(w * 0.28f, h * 0.84f)
-                    close()
-                }
-                drawPath(path, tint)
-            }
-            "pause" -> {
-                drawRoundRect(tint, topLeft = androidx.compose.ui.geometry.Offset(w * 0.23f, h * 0.18f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.19f, h * 0.64f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(stroke))
-                drawRoundRect(tint, topLeft = androidx.compose.ui.geometry.Offset(w * 0.58f, h * 0.18f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.19f, h * 0.64f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(stroke))
-            }
-            "previous", "next" -> {
-                val previous = kind == "previous"
-                val barX = if (previous) 0.19f else 0.73f
-                drawRoundRect(
-                    tint,
-                    topLeft = androidx.compose.ui.geometry.Offset(w * barX, h * 0.20f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.09f, h * 0.60f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(stroke)
-                )
-                val path = Path().apply {
-                    if (previous) {
-                        moveTo(w * 0.78f, h * 0.18f)
-                        lineTo(w * 0.32f, h * 0.5f)
-                        lineTo(w * 0.78f, h * 0.82f)
-                    } else {
-                        moveTo(w * 0.22f, h * 0.18f)
-                        lineTo(w * 0.68f, h * 0.5f)
-                        lineTo(w * 0.22f, h * 0.82f)
-                    }
-                    close()
-                }
-                drawPath(path, tint)
-            }
-            "shuffle" -> {
-                val first = Path().apply {
-                    moveTo(w * 0.12f, h * 0.25f)
-                    lineTo(w * 0.34f, h * 0.25f)
-                    lineTo(w * 0.66f, h * 0.72f)
-                    lineTo(w * 0.86f, h * 0.72f)
-                }
-                val second = Path().apply {
-                    moveTo(w * 0.12f, h * 0.75f)
-                    lineTo(w * 0.34f, h * 0.75f)
-                    lineTo(w * 0.66f, h * 0.28f)
-                    lineTo(w * 0.86f, h * 0.28f)
-                }
-                drawPath(first, tint, style = Stroke(width = stroke))
-                drawPath(second, tint, style = Stroke(width = stroke))
-                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.69f, h * 0.15f), androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.28f), strokeWidth = stroke)
-                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.69f, h * 0.41f), androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.28f), strokeWidth = stroke)
-                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.69f, h * 0.59f), androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.72f), strokeWidth = stroke)
-                drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.69f, h * 0.85f), androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.72f), strokeWidth = stroke)
-            }
-            "repeat" -> {
-                // Two opposing horizontal arrows are the conventional music repeat symbol,
-                // not a circular refresh/retry glyph.
-                val upper = Path().apply {
-                    moveTo(w * 0.12f, h * 0.34f)
-                    lineTo(w * 0.78f, h * 0.34f)
-                    moveTo(w * 0.64f, h * 0.20f)
-                    lineTo(w * 0.80f, h * 0.34f)
-                    lineTo(w * 0.64f, h * 0.48f)
-                }
-                val lower = Path().apply {
-                    moveTo(w * 0.88f, h * 0.66f)
-                    lineTo(w * 0.22f, h * 0.66f)
-                    moveTo(w * 0.36f, h * 0.52f)
-                    lineTo(w * 0.20f, h * 0.66f)
-                    lineTo(w * 0.36f, h * 0.80f)
-                }
-                drawPath(
-                    upper,
-                    tint,
-                    style = Stroke(
-                        width = stroke,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        join = androidx.compose.ui.graphics.StrokeJoin.Round
-                    )
-                )
-                drawPath(
-                    lower,
-                    tint,
-                    style = Stroke(
-                        width = stroke,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        join = androidx.compose.ui.graphics.StrokeJoin.Round
-                    )
-                )
-            }
-        }
+    val icon = when (kind) {
+        "play" -> R.drawable.ph_play
+        "pause" -> R.drawable.ph_pause
+        "previous" -> R.drawable.ph_skip_back
+        "next" -> R.drawable.ph_skip_forward
+        "shuffle" -> R.drawable.ph_shuffle
+        "repeat" -> R.drawable.ph_repeat
+        else -> R.drawable.ph_music_note
     }
+    Icon(
+        painterResource(icon),
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier.size(size)
+    )
 }
 
 @Composable
@@ -1564,11 +1478,10 @@ private fun PlayerTransportControls(
                     if (playback.isPlaying || playback.isBuffering) {
                         PlayerGlyph(kind = "pause", tint = MaterialTheme.colorScheme.onPrimary, size = 29.dp)
                     } else {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
+                        PlayerGlyph(
+                            kind = "play",
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(37.dp)
+                            size = 37.dp
                         )
                     }
                 }
