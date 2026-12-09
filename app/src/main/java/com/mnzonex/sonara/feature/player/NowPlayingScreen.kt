@@ -378,35 +378,50 @@ fun NowPlayingScreen(
                             contentDescription = if (isFavorite) "Unlike current song" else "Like current song"
                         }
                     ) {
-                        Text(
-                            if (isFavorite) "♥" else "♡",
-                            color = if (isFavorite) MaterialTheme.colorScheme.primary
+                        Icon(
+                            painter = painterResource(
+                                if (isFavorite) R.drawable.ph_heart_fill else R.drawable.ph_heart
+                            ),
+                            contentDescription = null,
+                            tint = if (isFavorite) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Medium
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     if (videoId != null) {
                         IconButton(
-                            onClick = if (downloadState?.state == DownloadEntity.COMPLETE) onRemoveDownload else onDownload,
+                            onClick = onDownload,
+                            enabled = downloadState?.state != DownloadEntity.COMPLETE &&
+                                downloadState?.state != DownloadEntity.RUNNING &&
+                                downloadState?.state != DownloadEntity.QUEUED,
                             modifier = Modifier.size(40.dp).semantics {
                                 contentDescription = when (downloadState?.state) {
-                                    DownloadEntity.COMPLETE -> "Remove offline download"
+                                    DownloadEntity.COMPLETE -> "Downloaded for offline listening"
                                     DownloadEntity.RUNNING -> "Download in progress"
+                                    DownloadEntity.QUEUED -> "Download waiting"
                                     else -> "Download song for offline listening"
                                 }
                             }
                         ) {
-                            Text(
-                                when (downloadState?.state) {
-                                    DownloadEntity.COMPLETE -> "✓"
-                                    DownloadEntity.RUNNING, DownloadEntity.QUEUED -> "…"
-                                    else -> "↓"
-                                },
-                                color = if (downloadState?.state == DownloadEntity.COMPLETE) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 23.sp
-                            )
+                            when (downloadState?.state) {
+                                DownloadEntity.COMPLETE -> Icon(
+                                    painterResource(R.drawable.ph_check_circle),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                DownloadEntity.RUNNING, DownloadEntity.QUEUED -> CircularProgressIndicator(
+                                    modifier = Modifier.size(19.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.dp
+                                )
+                                else -> Icon(
+                                    painterResource(R.drawable.ph_download_simple),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                     IconButton(
@@ -415,24 +430,12 @@ fun NowPlayingScreen(
                             .size(40.dp)
                             .semantics { contentDescription = "Save song to a playlist" }
                     ) {
-                        val bookmarkColor = MaterialTheme.colorScheme.primary
-                        Canvas(Modifier.size(22.dp)) {
-                            val sx = size.width / 24f
-                            val sy = size.height / 24f
-                            val outline = Path().apply {
-                                moveTo(7f * sx, 3f * sy)
-                                lineTo(17f * sx, 3f * sy)
-                                lineTo(17f * sx, 21f * sy)
-                                lineTo(12f * sx, 17f * sy)
-                                lineTo(7f * sx, 21f * sy)
-                                close()
-                            }
-                            drawPath(
-                                path = outline,
-                                color = bookmarkColor,
-                                style = Stroke(width = 1.8.dp.toPx())
-                            )
-                        }
+                        Icon(
+                            painterResource(R.drawable.ph_list_plus),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
 
@@ -619,6 +622,10 @@ fun NowPlayingScreen(
                                     songs = nextSongs,
                                     onPlay = { index ->
                                         if (nextSongs.isNotEmpty()) onPlayYouTubeQueue(nextSongs, index)
+                                    },
+                                    onShowRelated = {
+                                        selectedPanel = PlayerPanel.RELATED
+                                        panelExpanded = true
                                     }
                                 )
                                 PlayerPanel.RELATED -> RelatedPanel(
@@ -640,24 +647,48 @@ fun NowPlayingScreen(
 
                 if (!lyricsExpanded) Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    PlayerPanel.entries.forEach { panel ->
-                        GlassPlayerChip(
-                            label = panel.label,
-                            selected = selectedPanel == panel && panelExpanded,
-                            enabled = panel != PlayerPanel.LYRICS || canOpenLyrics,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                if (selectedPanel == panel && panelExpanded) {
-                                    panelExpanded = false
-                                } else {
-                                    selectedPanel = panel
-                                    panelExpanded = true
-                                }
+                    PlayerPanelAction(
+                        label = "Up Next",
+                        icon = R.drawable.ph_queue,
+                        selected = panelExpanded && selectedPanel in setOf(PlayerPanel.UP_NEXT, PlayerPanel.RELATED),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (selectedPanel == PlayerPanel.UP_NEXT && panelExpanded) panelExpanded = false
+                            else {
+                                selectedPanel = PlayerPanel.UP_NEXT
+                                panelExpanded = true
                             }
-                        )
-                    }
+                        }
+                    )
+                    PlayerPanelAction(
+                        label = "Lyrics",
+                        icon = R.drawable.ph_waveform,
+                        selected = panelExpanded && selectedPanel == PlayerPanel.LYRICS,
+                        enabled = canOpenLyrics,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (selectedPanel == PlayerPanel.LYRICS && panelExpanded) panelExpanded = false
+                            else {
+                                selectedPanel = PlayerPanel.LYRICS
+                                panelExpanded = true
+                            }
+                        }
+                    )
+                    PlayerPanelAction(
+                        label = "Mixer",
+                        icon = R.drawable.ph_equalizer,
+                        selected = panelExpanded && selectedPanel == PlayerPanel.SOUND,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (selectedPanel == PlayerPanel.SOUND && panelExpanded) panelExpanded = false
+                            else {
+                                selectedPanel = PlayerPanel.SOUND
+                                panelExpanded = true
+                            }
+                        }
+                    )
                 }
                 Spacer(Modifier.height(5.dp))
             }
@@ -738,40 +769,50 @@ fun NowPlayingScreen(
 }
 
 @Composable
-private fun GlassPlayerChip(
+private fun PlayerPanelAction(
     label: String,
+    icon: Int,
     selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    if (enabled) {
-        GlassChip(
-            label = label,
-            selected = selected,
-            onClick = onClick,
-            modifier = modifier
-        )
-    } else {
-        Surface(
-            modifier = modifier,
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            shadowElevation = 0.dp
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(68.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+            else MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
+        border = BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+        ),
+        shadowElevation = if (selected) 3.dp else 1.dp
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Box(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    label,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
-            }
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                tint = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                    else if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(
+                label,
+                color = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                    else if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1
+            )
         }
     }
 }
@@ -926,7 +967,21 @@ private fun RelatedPanel(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text("\u25B6", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                    Icon(painterResource(R.drawable.ph_play), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                }
+            }
+            if (isYouTubeMusic && songs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onShowRelated)
+                        .padding(horizontal = 10.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(painterResource(R.drawable.ph_waveform), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                    Text("Explore related tracks", modifier = Modifier.weight(1f).padding(start = 10.dp), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(painterResource(R.drawable.ph_caret_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -939,7 +994,8 @@ private fun UpNextPanel(
     loading: Boolean,
     error: String?,
     songs: List<Song>,
-    onPlay: (Int) -> Unit
+    onPlay: (Int) -> Unit,
+    onShowRelated: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
