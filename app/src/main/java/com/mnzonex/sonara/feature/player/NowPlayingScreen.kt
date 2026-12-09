@@ -1052,7 +1052,12 @@ private fun UpNextPanel(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text("\u25B6", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                    Icon(
+                        painterResource(R.drawable.ph_play),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
         }

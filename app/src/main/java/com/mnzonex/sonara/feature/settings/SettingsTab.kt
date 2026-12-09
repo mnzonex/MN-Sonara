@@ -258,21 +258,21 @@ private fun SettingsActionRow(
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
         }
-        if (trailing.isNotBlank()) {
+        if (trailing.isNotBlank() && trailing != "›") {
             Text(
                 trailing,
                 color = MaterialTheme.colorScheme.primary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            if (trailing == "›") {
-                Icon(
-                    painterResource(R.drawable.ph_caret_right),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+        }
+        if (trailing == "›") {
+            Icon(
+                painterResource(R.drawable.ph_caret_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }
