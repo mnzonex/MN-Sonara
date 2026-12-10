@@ -317,7 +317,7 @@ fun SonaraAppShell(
                                     Box(
                                         modifier = Modifier.size(32.dp)
                                             .clip(CircleShape)
-                                            .background(if (selected) SonaraGradients.Brand else Color.Transparent),
+                                            .then(if (selected) Modifier.background(SonaraGradients.Brand) else Modifier.background(Color.Transparent)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         SonaraGlyph(
