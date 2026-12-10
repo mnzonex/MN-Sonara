@@ -85,3 +85,25 @@ data class PlayHistoryEntity(
     val playedAtEpochMs: Long,
     val listenedDurationMs: Long
 )
+
+
+/** One durable row per online track for low-cost personalised discovery. */
+@Entity(
+    tableName = "online_play_history",
+    indices = [
+        Index(value = ["playCount"]),
+        Index(value = ["lastPlayedAtEpochMs"])
+    ]
+)
+data class OnlinePlayHistoryEntity(
+    @PrimaryKey val trackId: String,
+    val title: String,
+    val artist: String,
+    val album: String? = null,
+    val artworkUri: String? = null,
+    val durationMs: Long? = null,
+    val sourceId: String,
+    val playbackUri: String,
+    val playCount: Int,
+    val lastPlayedAtEpochMs: Long
+)

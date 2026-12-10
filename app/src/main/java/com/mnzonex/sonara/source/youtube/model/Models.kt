@@ -129,3 +129,10 @@ data class Category(val title: String, val browseId: String, val params: String?
 data class ExplorePage(val shortcuts: List<Category>, val moods: List<Category>, val shelves: List<Shelf>)
 
 
+
+
+/** One page of the Home feed, including the continuation token for scroll pagination. */
+data class HomeFeedPage(
+    val shelves: List<Shelf>,
+    val continuationToken: String?
+)

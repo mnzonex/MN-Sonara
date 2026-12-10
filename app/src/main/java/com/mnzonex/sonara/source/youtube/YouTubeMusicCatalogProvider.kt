@@ -56,6 +56,9 @@ class YouTubeMusicCatalogProvider(
 
     suspend fun home(pages: Int = 2): List<Shelf> = music.home(pages)
 
+    suspend fun homePage(continuationToken: String? = null) =
+        music.homePage(continuationToken)
+
     suspend fun explore(): ExplorePage = music.explore()
 
     suspend fun categoryPage(category: Category): List<Shelf> =

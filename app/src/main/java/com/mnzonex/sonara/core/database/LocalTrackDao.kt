@@ -24,6 +24,24 @@ abstract class LocalTrackDao {
     @Query("DELETE FROM saved_tracks WHERE trackId = :trackId")
     abstract suspend fun removeSavedTrack(trackId: String)
 
+    @Query("SELECT * FROM online_play_history WHERE trackId = :trackId LIMIT 1")
+    abstract suspend fun onlinePlayHistory(trackId: String): OnlinePlayHistoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun putOnlinePlayHistory(entry: OnlinePlayHistoryEntity)
+
+    @Query("SELECT * FROM online_play_history ORDER BY lastPlayedAtEpochMs DESC LIMIT :limit")
+    abstract fun observeRecentlyPlayedOnline(limit: Int): Flow<List<OnlinePlayHistoryEntity>>
+
+    @Query("SELECT * FROM online_play_history ORDER BY playCount DESC, lastPlayedAtEpochMs DESC LIMIT :limit")
+    abstract fun observeMostPlayedOnline(limit: Int): Flow<List<OnlinePlayHistoryEntity>>
+
+    @Transaction
+    open suspend fun recordOnlinePlay(entry: OnlinePlayHistoryEntity) {
+        val previous = onlinePlayHistory(entry.trackId)
+        putOnlinePlayHistory(entry.copy(playCount = (previous?.playCount ?: 0) + 1))
+    }
+
     @Query("""
         SELECT * FROM local_tracks
         WHERE lastPlayedAtEpochMs IS NOT NULL

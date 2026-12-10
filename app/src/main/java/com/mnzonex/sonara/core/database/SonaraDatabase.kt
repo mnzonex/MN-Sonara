@@ -15,9 +15,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlayHistoryEntity::class,
         SavedTrackEntity::class,
         LyricsCacheEntity::class,
-        DownloadEntity::class
+        DownloadEntity::class,
+        OnlinePlayHistoryEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class SonaraDatabase : RoomDatabase() {
@@ -166,6 +167,28 @@ abstract class SonaraDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS online_play_history (
+                        trackId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        artist TEXT NOT NULL,
+                        album TEXT,
+                        artworkUri TEXT,
+                        durationMs INTEGER,
+                        sourceId TEXT NOT NULL,
+                        playbackUri TEXT NOT NULL,
+                        playCount INTEGER NOT NULL,
+                        lastPlayedAtEpochMs INTEGER NOT NULL,
+                        PRIMARY KEY(trackId)
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_online_play_history_playCount ON online_play_history(playCount)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_online_play_history_lastPlayedAtEpochMs ON online_play_history(lastPlayedAtEpochMs)")
+            }
+        }
+
         @Volatile private var instance: SonaraDatabase? = null
 
         fun getInstance(context: Context): SonaraDatabase {
@@ -175,7 +198,7 @@ abstract class SonaraDatabase : RoomDatabase() {
                     SonaraDatabase::class.java,
                     "sonara.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build()
                     .also { instance = it }
             }

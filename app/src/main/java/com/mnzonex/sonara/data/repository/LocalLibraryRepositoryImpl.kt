@@ -38,13 +38,33 @@ class LocalLibraryRepositoryImpl(
             }.sortedBy { it.title.lowercase() }
         }
 
-    override fun observeRecentlyPlayed(limit: Int): Flow<List<Track>> =
-        dao.observeRecentlyPlayed(limit.coerceIn(1, 500))
-            .map { rows -> rows.map { it.toDomain() } }
+    override fun observeRecentlyPlayed(limit: Int): Flow<List<Track>> {
+        val safeLimit = limit.coerceIn(1, 500)
+        return combine(
+            dao.observeRecentlyPlayed(safeLimit),
+            dao.observeRecentlyPlayedOnline(safeLimit)
+        ) { localRows, onlineRows ->
+            (localRows.map { it.toDomain() } + onlineRows.map { it.toDomainTrack() })
+                .sortedByDescending { it.lastPlayedAtEpochMs ?: 0L }
+                .take(safeLimit)
+        }
+    }
 
-    override fun observeMostPlayed(limit: Int): Flow<List<Track>> =
-        dao.observeMostPlayed(limit.coerceIn(1, 500))
-            .map { rows -> rows.map { it.toDomain() } }
+    override fun observeMostPlayed(limit: Int): Flow<List<Track>> {
+        val safeLimit = limit.coerceIn(1, 500)
+        return combine(
+            dao.observeMostPlayed(safeLimit),
+            dao.observeMostPlayedOnline(safeLimit)
+        ) { localRows, onlineRows ->
+            (localRows.map { it.toDomain() } + onlineRows.map { it.toDomainTrack() })
+                .sortedWith(
+                    compareByDescending<Track> { it.playCount }
+                        .thenByDescending { it.lastPlayedAtEpochMs ?: 0L }
+                        .thenBy { it.title.lowercase() }
+                )
+                .take(safeLimit)
+        }
+    }
 
     override fun observePlaylists(): Flow<List<MusicPlaylist>> =
         dao.observePlaylists().map { rows ->
@@ -96,6 +116,29 @@ class LocalLibraryRepositoryImpl(
 
     override suspend fun recordLocalPlay(trackId: String, listenedDurationMs: Long) {
         dao.recordLocalPlay(trackId, clock(), listenedDurationMs)
+    }
+
+    override suspend fun recordOnlinePlay(track: Track) {
+        require(!track.isLocal && track.sourceId == "youtube_music") {
+            "Only online YouTube Music tracks use the online listening history."
+        }
+        val playbackUri = track.playbackUri
+            ?.takeIf { it.startsWith("sonara://ytm/") }
+            ?: throw IllegalArgumentException("This song has no valid online playback ID.")
+        dao.recordOnlinePlay(
+            OnlinePlayHistoryEntity(
+                trackId = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                artworkUri = track.artworkUri,
+                durationMs = track.durationMs,
+                sourceId = track.sourceId,
+                playbackUri = playbackUri,
+                playCount = 0,
+                lastPlayedAtEpochMs = clock()
+            )
+        )
     }
 
     override suspend fun createPlaylist(name: String): String {
@@ -153,3 +196,19 @@ class LocalLibraryRepositoryImpl(
         dao.deletePlaylistTrack(playlistId, trackId)
     }
 }
+
+
+private fun OnlinePlayHistoryEntity.toDomainTrack(): Track = Track(
+    id = trackId,
+    title = title,
+    artist = artist,
+    album = album,
+    artworkUri = artworkUri,
+    durationMs = durationMs,
+    sourceId = sourceId,
+    isLocal = false,
+    playbackUri = playbackUri,
+    isFavorite = false,
+    playCount = playCount,
+    lastPlayedAtEpochMs = lastPlayedAtEpochMs
+)

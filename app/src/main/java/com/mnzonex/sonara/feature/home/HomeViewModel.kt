@@ -103,20 +103,17 @@ class HomeViewModel(
         ?.observeMostPlayed()
         ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
         ?: emptyTracks
-    val playlists: StateFlow<List<MusicPlaylist>> = (
-        localLibraryRepository?.observePlaylists() ?: flowOf(emptyList())
-    ).map { saved ->
-        listOf(
-            MusicPlaylist(
-                id = LIKED_SONGS_PLAYLIST_ID,
-                name = "Liked Songs",
-                createdAtEpochMs = 0L,
-                updatedAtEpochMs = 0L
-            )
-        ) + saved.filterNot { it.id == LIKED_SONGS_PLAYLIST_ID }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf(
-        MusicPlaylist(LIKED_SONGS_PLAYLIST_ID, "Liked Songs", 0L, 0L)
-    ))
+    val playlists: StateFlow<List<MusicPlaylist>> = combine(
+        localLibraryRepository?.observePlaylists() ?: flowOf(emptyList()),
+        favoriteTracks
+    ) { saved, favorites ->
+        val likedSongs = if (favorites.isNotEmpty()) {
+            listOf(MusicPlaylist(LIKED_SONGS_PLAYLIST_ID, "Liked Songs", 0L, 0L))
+        } else {
+            emptyList()
+        }
+        likedSongs + saved.filterNot { it.id == LIKED_SONGS_PLAYLIST_ID }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val downloadedTracks: StateFlow<List<Track>> = downloadsRepository
         ?.completedTracks
@@ -143,13 +140,13 @@ class HomeViewModel(
         viewModelScope.launch {
             localMusicRepository.observeLocalTracks().collect { tracks ->
                 _uiState.update { current -> current.copy(tracks = tracks) }
-                recordPlayingLocalTrackIfReady(playbackController.playbackState.value)
+                recordPlayingTrackIfReady(playbackController.playbackState.value)
             }
         }
 
         viewModelScope.launch {
             playbackController.playbackState.collect { snapshot ->
-                recordPlayingLocalTrackIfReady(snapshot)
+                recordPlayingTrackIfReady(snapshot)
                 maybeAppendYouTubeAutoplay(snapshot)
             }
         }
@@ -160,7 +157,7 @@ class HomeViewModel(
      * Retry when either playback state or the local library changes, and count one play per
      * track transition (not once for every pause/resume state update).
      */
-    private fun recordPlayingLocalTrackIfReady(snapshot: PlaybackSnapshot) {
+    private fun recordPlayingTrackIfReady(snapshot: PlaybackSnapshot) {
         val trackId = snapshot.currentTrackId
         if (trackId != lastObservedPlaybackTrackId) {
             lastObservedPlaybackTrackId = trackId
@@ -171,13 +168,19 @@ class HomeViewModel(
             return
         }
 
-        val isLocalTrack = _uiState.value.tracks.any { it.id == trackId && it.isLocal }
-        val repository = localLibraryRepository
-        if (!isLocalTrack || repository == null) return
+        val track = _uiState.value.tracks.firstOrNull { it.id == trackId }
+            ?: lastRequestedQueue.firstOrNull { it.id == trackId }
+            ?: favoriteTracks.value.firstOrNull { it.id == trackId }
+            ?: downloadedTracks.value.firstOrNull { it.id == trackId }
+        val repository = localLibraryRepository ?: return
+        track ?: return
 
         lastRecordedPlayingTrackId = trackId
         viewModelScope.launch {
-            runCatching { repository.recordLocalPlay(trackId) }
+            runCatching {
+                if (track.isLocal) repository.recordLocalPlay(track.id)
+                else if (track.sourceId == "youtube_music") repository.recordOnlinePlay(track)
+            }
         }
     }
 

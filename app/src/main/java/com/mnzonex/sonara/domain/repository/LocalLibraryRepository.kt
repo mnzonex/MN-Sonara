@@ -15,6 +15,7 @@ interface LocalLibraryRepository {
     suspend fun saveTrack(track: Track)
     suspend fun removeSavedTrack(trackId: String)
     suspend fun recordLocalPlay(trackId: String, listenedDurationMs: Long = 0L)
+    suspend fun recordOnlinePlay(track: Track)
     suspend fun createPlaylist(name: String): String
     suspend fun renamePlaylist(playlistId: String, name: String)
     suspend fun deletePlaylist(playlistId: String)

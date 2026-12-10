@@ -115,19 +115,32 @@ class YouTubeMusic(val api: InnerTube) {
     private fun buildJsonObjectOf(key: String, value: JsonElement): JsonElement =
         kotlinx.serialization.json.JsonObject(mapOf(key to value))
 
-    /** Home: YouTube Music's own shelves, a few pages deep. Personal when signed in. */
+    /** Fetch one Home feed page; the caller requests later pages as the list approaches its end. */
+    suspend fun homePage(continuationToken: String? = null): com.mnzonex.sonara.source.youtube.model.HomeFeedPage {
+        val sectionList = if (continuationToken.isNullOrBlank()) {
+            api.browse("FEmusic_home").at(
+                "contents", "singleColumnBrowseResultsRenderer", "tabs", 0, "tabRenderer", "content",
+                "sectionListRenderer"
+            )
+        } else {
+            api.continuation("browse", continuationToken)
+                .at("continuationContents", "sectionListContinuation")
+        }
+        return com.mnzonex.sonara.source.youtube.model.HomeFeedPage(
+            shelves = sectionList.at("contents").arr.orEmpty().mapNotNull { Parse.shelf(it) },
+            continuationToken = Parse.continuationToken(sectionList)
+        )
+    }
+
+    /** Compatibility helper for call sites that explicitly request a fixed page count. */
     suspend fun home(pages: Int = 3): List<Shelf> {
-        val first = api.browse("FEmusic_home")
-        val list = first.at("contents", "singleColumnBrowseResultsRenderer", "tabs", 0, "tabRenderer", "content",
-            "sectionListRenderer")
-        val shelves = list.at("contents").arr.orEmpty().mapNotNull { Parse.shelf(it) }.toMutableList()
-        var token = Parse.continuationToken(list)
-        repeat(pages - 1) {
-            val next = token ?: return shelves
-            val more = runCatching { api.continuation("browse", next) }.getOrNull() ?: return shelves
-            val cont = more.at("continuationContents", "sectionListContinuation")
-            shelves += cont.at("contents").arr.orEmpty().mapNotNull { Parse.shelf(it) }
-            token = Parse.continuationToken(cont)
+        val shelves = mutableListOf<Shelf>()
+        var token: String? = null
+        repeat(pages.coerceAtLeast(1)) {
+            val page = homePage(token)
+            shelves += page.shelves
+            token = page.continuationToken
+            if (token.isNullOrBlank()) return shelves
         }
         return shelves
     }
