@@ -70,6 +70,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
+import com.mnzonex.sonara.core.designsystem.theme.SonaraSearchField
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.feature.player.TrackArtwork
 import com.mnzonex.sonara.source.youtube.YouTubeMusicCatalogProvider
@@ -379,7 +380,7 @@ fun YouTubeMusicExplorer(
             Spacer(Modifier.height(13.dp))
 
             if (selectedItem == null) {
-                OutlinedTextField(
+                SonaraSearchField(
                     value = query,
                     onValueChange = {
                         query = it
@@ -389,42 +390,10 @@ fun YouTubeMusicExplorer(
                         results = null
                         searchError = false
                     },
-                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
-                    shape = RoundedCornerShape(18.dp),
-                    singleLine = true,
-                    placeholder = { Text("Search songs, artists or albums") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = "Search",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
+                    placeholder = "Songs, artists, albums and more",
+                    fieldModifier = Modifier.focusRequester(searchFocusRequester),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { submitSearch(query) }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f),
-                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                    ),
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (query.isNotBlank()) {
-                                TextButton(onClick = {
-                                    query = ""
-                                    submittedQuery = null
-                                    results = null
-                                }) { Text("\u00D7") }
-                            }
-                            TextButton(
-                                onClick = { submitSearch(query) },
-                                enabled = query.isNotBlank()
-                            ) {
-                                Text("SEARCH", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    keyboardActions = KeyboardActions(onSearch = { submitSearch(query) })
                 )
 
                 Spacer(Modifier.height(8.dp))

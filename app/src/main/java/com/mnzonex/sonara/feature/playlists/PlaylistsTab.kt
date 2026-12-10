@@ -51,6 +51,9 @@ import androidx.compose.ui.res.painterResource
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
 import com.mnzonex.sonara.core.designsystem.theme.GlassResourceIconButton
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
+import com.mnzonex.sonara.core.designsystem.theme.GradientCircleButton
+import com.mnzonex.sonara.core.designsystem.theme.SonaraGlyph
+import com.mnzonex.sonara.core.designsystem.theme.SonaraSearchField
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.feature.home.HomeViewModel
 import com.mnzonex.sonara.feature.home.TrackRow
@@ -85,18 +88,27 @@ fun PlaylistsTab(
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    if (selectedPlaylistId == null) "Your playlists" else "Playlist",
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 30.sp,
+                    if (selectedPlaylistId == null) "COLLECTIONS" else "PLAYLIST",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.95).sp
+                    letterSpacing = 1.55.sp
+                )
+                Text(
+                    if (selectedPlaylistId == null) "Playlists" else playlists.firstOrNull { it.id == selectedPlaylistId }?.name ?: "Playlist",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-1.0).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     if (selectedPlaylistId == null) "${playlists.size} collections" else "${selectedTracks.size} songs",
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.52f),
-                    fontSize = 12.sp
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
                 )
             }
             if (selectedPlaylistId != null) {
@@ -112,42 +124,24 @@ fun PlaylistsTab(
                     }
                 }
             } else {
-                GlassResourceIconButton(
+                GradientCircleButton(
                     onClick = {
                         nameDraft = ""
                         showCreateDialog = true
                     },
-                    iconRes = R.drawable.ph_plus,
-                    contentDescription = "Create playlist",
-                    selected = true,
-                    size = 50.dp,
-                    iconSize = 24.dp
-                )
+                    size = 52.dp,
+                    modifier = Modifier.semantics { contentDescription = "Create playlist" }
+                ) {
+                    SonaraGlyph("plus", Color.White, 24.dp)
+                }
             }
         }
 
         if (selectedPlaylistId == null) {
-            OutlinedTextField(
+            SonaraSearchField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(17.dp),
-                singleLine = true,
-                placeholder = { Text("Find a playlist") },
-                leadingIcon = {
-                    Icon(
-                        painterResource(R.drawable.ph_magnifying_glass),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.48f),
-                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.48f)
-                )
+                placeholder = "Find a playlist"
             )
             if (visiblePlaylists.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -412,31 +406,17 @@ private fun PlaylistGridCard(
                     )
                 )
             )
-            Surface(
+            GradientCircleButton(
                 onClick = onOpen,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(38.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                shadowElevation = 5.dp
+                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                size = 42.dp
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painterResource(R.drawable.ph_play),
-                        contentDescription = "Open ${playlist.name}",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                SonaraGlyph("play", Color.White, 19.dp)
             }
             if (playlist.id != HomeViewModel.LIKED_SONGS_PLAYLIST_ID) {
                 Box(Modifier.align(Alignment.TopEnd).padding(5.dp)) {
                     IconButton(onClick = { expanded = true }, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            painterResource(R.drawable.ph_dots_three_vertical),
-                            contentDescription = "Playlist actions",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        SonaraGlyph("more", Color.White, 20.dp)
                     }
                     androidx.compose.material3.DropdownMenu(
                         expanded = expanded,
@@ -453,12 +433,9 @@ private fun PlaylistGridCard(
                     }
                 }
             } else {
-                Icon(
-                    painterResource(R.drawable.ph_heart_fill),
-                    contentDescription = "Liked songs",
-                    tint = Color.White,
-                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp).size(22.dp)
-                )
+                Box(Modifier.align(Alignment.TopStart).padding(12.dp)) {
+                    SonaraGlyph("heart", Color.White, 22.dp, filled = true)
+                }
             }
         }
         Text(

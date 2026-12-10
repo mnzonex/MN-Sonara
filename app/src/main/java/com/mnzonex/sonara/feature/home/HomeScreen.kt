@@ -76,6 +76,10 @@ import com.mnzonex.sonara.feature.player.PlayerGlyph
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.core.designsystem.theme.GlassSectionTitle
+import com.mnzonex.sonara.core.designsystem.theme.GlassGlyphButton
+import com.mnzonex.sonara.core.designsystem.theme.GradientCircleButton
+import com.mnzonex.sonara.core.designsystem.theme.SonaraGlyph
+import com.mnzonex.sonara.core.designsystem.theme.SonaraSearchField
 import com.mnzonex.sonara.feature.player.TrackArtwork
 import kotlinx.coroutines.flow.flowOf
 
@@ -233,67 +237,48 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        OutlinedTextField(
-            value = localSearchQuery,
-            onValueChange = { localSearchQuery = it },
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = RoundedCornerShape(17.dp),
-            leadingIcon = {
-                Icon(
-                    painterResource(R.drawable.ph_magnifying_glass),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SonaraSearchField(
+                value = localSearchQuery,
+                onValueChange = { localSearchQuery = it },
+                placeholder = "Find songs, artists or albums",
+                modifier = Modifier.weight(1f)
+            )
+            Box {
+                GlassGlyphButton(
+                    onClick = { browseMenuExpanded = true },
+                    glyph = "library",
+                    size = 50.dp,
+                    glyphSize = 21.dp
                 )
-            },
-            trailingIcon = {
-                Box {
-                    IconButton(
-                        onClick = { browseMenuExpanded = true },
-                        modifier = Modifier.size(42.dp).semantics {
-                            contentDescription = "Browse library collections"
-                        }
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ph_list_bullets),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = browseMenuExpanded,
-                        onDismissRequest = { browseMenuExpanded = false }
-                    ) {
-                        LibrarySection.entries
-                            .filterNot { it == LibrarySection.SONGS || it == LibrarySection.DOWNLOADED }
-                            .forEach { section ->
-                                DropdownMenuItem(
-                                    text = { Text(section.label) },
-                                    onClick = {
-                                        selectedSection = section
-                                        librarySort = when (section) {
-                                            LibrarySection.RECENT -> LibrarySort.RECENTLY_PLAYED
-                                            LibrarySection.MOST_PLAYED -> LibrarySort.MOST_PLAYED
-                                            LibrarySection.RECENTLY_ADDED -> LibrarySort.RECENTLY_ADDED
-                                            else -> LibrarySort.TITLE_AZ
-                                        }
-                                        browseMenuExpanded = false
+                DropdownMenu(
+                    expanded = browseMenuExpanded,
+                    onDismissRequest = { browseMenuExpanded = false }
+                ) {
+                    LibrarySection.entries
+                        .filterNot { it == LibrarySection.SONGS || it == LibrarySection.DOWNLOADED }
+                        .forEach { section ->
+                            DropdownMenuItem(
+                                text = { Text(section.label) },
+                                onClick = {
+                                    selectedSection = section
+                                    librarySort = when (section) {
+                                        LibrarySection.RECENT -> LibrarySort.RECENTLY_PLAYED
+                                        LibrarySection.MOST_PLAYED -> LibrarySort.MOST_PLAYED
+                                        LibrarySection.RECENTLY_ADDED -> LibrarySort.RECENTLY_ADDED
+                                        else -> LibrarySort.TITLE_AZ
                                     }
-                                )
-                            }
-                    }
+                                    browseMenuExpanded = false
+                                }
+                            )
+                        }
                 }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.76f),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.58f),
-                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.76f)
-            ),
-            placeholder = { Text("Find songs, artists or albums") }
-        )
+            }
+        }
         Spacer(Modifier.height(11.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -833,21 +818,15 @@ internal fun TrackRow(
                 modifier = Modifier.size(36.dp)
                     .semantics { contentDescription = "Toggle like" }
             ) {
-                Icon(
-                    painter = painterResource(if (track.isFavorite) R.drawable.ph_heart_fill else R.drawable.ph_heart),
-                    contentDescription = null,
-                    tint = if (track.isFavorite) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
+                SonaraGlyph(
+                    kind = "heart",
+                    tint = if (track.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    size = 20.dp,
+                    filled = track.isFavorite
                 )
             }
             if (downloaded) {
-                Icon(
-                    painterResource(R.drawable.ph_check_circle),
-                    contentDescription = "Saved offline",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
+                SonaraGlyph("check", MaterialTheme.colorScheme.primary, 18.dp)
             }
 
             Box {
@@ -856,12 +835,7 @@ internal fun TrackRow(
                     modifier = Modifier.size(34.dp)
                         .semantics { contentDescription = "Actions for " + track.title }
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ph_dots_three_vertical),
-                        contentDescription = "More actions",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    SonaraGlyph("more", MaterialTheme.colorScheme.onSurfaceVariant, 20.dp)
                 }
                 DropdownMenu(
                     expanded = actionsExpanded,
@@ -1277,8 +1251,9 @@ internal fun MiniPlayer(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(
+            GradientCircleButton(
                 onClick = onTogglePlayback,
+                size = 42.dp,
                 modifier = Modifier.semantics {
                     contentDescription = if (playback.isPlaying || playback.isBuffering) {
                         "Pause current song"
@@ -1287,19 +1262,18 @@ internal fun MiniPlayer(
                     }
                 }
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (playback.isBuffering) {
-                        CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp)
-                    }
-                    if (playback.isPlaying || playback.isBuffering) {
-                        PlayerGlyph(kind = "pause", tint = MaterialTheme.colorScheme.primary, size = 22.dp)
-                    } else {
-                        PlayerGlyph(
-                            kind = "play",
-                            tint = MaterialTheme.colorScheme.primary,
-                            size = 25.dp
-                        )
-                    }
+                if (playback.isBuffering) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(30.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    SonaraGlyph(
+                        if (playback.isPlaying) "pause" else "play",
+                        MaterialTheme.colorScheme.onPrimary,
+                        22.dp
+                    )
                 }
             }
         }

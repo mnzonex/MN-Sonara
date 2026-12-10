@@ -71,6 +71,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mnzonex.sonara.core.designsystem.theme.AuroraBackdrop
+import com.mnzonex.sonara.core.designsystem.theme.SonaraGlyph
+import com.mnzonex.sonara.core.designsystem.theme.SonaraGradients
 import com.mnzonex.sonara.feature.home.HomeViewModel
 import com.mnzonex.sonara.feature.home.LibraryScreen
 import com.mnzonex.sonara.feature.home.MiniPlayer
@@ -315,17 +317,19 @@ fun SonaraAppShell(
                                     Box(
                                         modifier = Modifier.size(32.dp)
                                             .clip(CircleShape)
-                                            .background(
-                                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.17f)
-                                                else Color.Transparent
-                                            ),
+                                            .background(if (selected) SonaraGradients.Brand else Color.Transparent),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(
-                                            painter = painterResource(tab.icon),
-                                            contentDescription = tab.label,
-                                            modifier = Modifier.size(20.dp),
-                                            tint = tint
+                                        SonaraGlyph(
+                                            kind = when (tab) {
+                                                SonaraTab.HOME -> "home"
+                                                SonaraTab.LIBRARY -> "library"
+                                                SonaraTab.PLAYLISTS -> "playlist"
+                                                SonaraTab.SETTINGS -> "settings"
+                                            },
+                                            tint = if (selected) Color.White else tint,
+                                            size = 20.dp,
+                                            filled = selected
                                         )
                                     }
                                     Text(

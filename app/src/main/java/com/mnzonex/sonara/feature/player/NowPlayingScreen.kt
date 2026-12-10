@@ -111,6 +111,8 @@ import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.designsystem.theme.AuroraBackdrop
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
+import com.mnzonex.sonara.core.designsystem.theme.GradientCircleButton
+import com.mnzonex.sonara.core.designsystem.theme.SonaraGlyph
 import com.mnzonex.sonara.core.player.PlaybackSnapshot
 import com.mnzonex.sonara.core.database.DownloadEntity
 import com.mnzonex.sonara.core.player.SonaraAudioEffectsController
@@ -818,13 +820,16 @@ private fun PlayerPanelAction(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
+            SonaraGlyph(
+                kind = when (label) {
+                    "Up Next" -> "queue"
+                    "Lyrics" -> "lyrics"
+                    else -> "sound"
+                },
                 tint = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                     else if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                size = 18.dp
             )
             Text(
                 label,
@@ -1465,7 +1470,7 @@ private fun PlayerTransportControls(
                 onClick = onToggleShuffle,
                 modifier = Modifier.size(42.dp).semantics { contentDescription = "Shuffle" }
             ) {
-                PlayerGlyph(
+                SonaraGlyph(
                     kind = "shuffle",
                     tint = if (playback.shuffleEnabled) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.66f)
@@ -1476,37 +1481,28 @@ private fun PlayerTransportControls(
                 onClick = onPrevious,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Previous track" }
             ) {
-                PlayerGlyph(kind = "previous", tint = MaterialTheme.colorScheme.onBackground, size = 27.dp)
+                SonaraGlyph(kind = "previous", tint = MaterialTheme.colorScheme.onBackground, size = 27.dp)
             }
 
-            Surface(
+            GradientCircleButton(
                 onClick = onTogglePlayback,
-                modifier = Modifier
-                    .size(68.dp)
-                    .clip(CircleShape)
-                    .semantics {
-                        contentDescription = if (playback.isPlaying || playback.isBuffering) "Pause song" else "Play song"
-                    },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary
+                size = 68.dp,
+                modifier = Modifier.semantics {
+                    contentDescription = if (playback.isPlaying || playback.isBuffering) "Pause song" else "Play song"
+                }
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (playback.isBuffering) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(56.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                    }
-                    if (playback.isPlaying || playback.isBuffering) {
-                        PlayerGlyph(kind = "pause", tint = MaterialTheme.colorScheme.onPrimary, size = 29.dp)
-                    } else {
-                        PlayerGlyph(
-                            kind = "play",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            size = 37.dp
-                        )
-                    }
+                if (playback.isBuffering) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(56.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    SonaraGlyph(
+                        if (playback.isPlaying) "pause" else "play",
+                        Color.White,
+                        if (playback.isPlaying) 29.dp else 36.dp
+                    )
                 }
             }
 
@@ -1515,7 +1511,7 @@ private fun PlayerTransportControls(
                 enabled = playback.currentIndex >= 0 && playback.currentIndex < playback.queueSize - 1,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Next track" }
             ) {
-                PlayerGlyph(kind = "next", tint = MaterialTheme.colorScheme.onBackground, size = 27.dp)
+                SonaraGlyph(kind = "next", tint = MaterialTheme.colorScheme.onBackground, size = 27.dp)
             }
 
             IconButton(
@@ -1534,7 +1530,7 @@ private fun PlayerTransportControls(
                     } else {
                         MaterialTheme.colorScheme.primary
                     }
-                    PlayerGlyph(kind = "repeat", tint = repeatTint, size = 23.dp)
+                    SonaraGlyph(kind = "repeat", tint = repeatTint, size = 23.dp)
                     if (playback.repeatMode == 1) {
                         Text(
                             "1",
