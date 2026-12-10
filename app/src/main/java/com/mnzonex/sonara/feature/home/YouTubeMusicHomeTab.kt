@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +55,11 @@ import com.mnzonex.sonara.source.youtube.model.MusicItem
 import com.mnzonex.sonara.source.youtube.model.PlaylistItem
 import com.mnzonex.sonara.source.youtube.model.Shelf
 import com.mnzonex.sonara.source.youtube.model.Song
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import androidx.compose.runtime.snapshotFlow
 
 private val EdgePadding = 20.dp
 
@@ -67,8 +74,23 @@ fun YouTubeMusicHomeTab(
     onOpenItem: (MusicItem) -> Unit,
     onOpenCategory: (Category) -> Unit,
     onBackFromCategory: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    isLoadingMore: Boolean = false,
+    hasMore: Boolean = false,
+    onLoadMore: () -> Unit = {}
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState, hasMore, isLoadingMore, selectedCategory) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible to layout.totalItemsCount
+        }
+            .distinctUntilChanged()
+            .filter { (last, total) -> hasMore && !isLoadingMore && total > 0 && last >= total - 3 }
+            .collect { onLoadMore() }
+    }
+
     val visibleShelves = remember(shelves) {
         shelves.filter { it.items.isNotEmpty() }
             .map { shelf -> shelf to shelf.items.distinctBy { it.id } }
@@ -77,6 +99,7 @@ fun YouTubeMusicHomeTab(
     val heroItem = remember(visibleShelves) { visibleShelves.firstOrNull()?.second?.firstOrNull() }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp)
@@ -319,6 +342,16 @@ fun YouTubeMusicHomeTab(
                             onClick = { onOpenItem(item) }
                         )
                     }
+                }
+            }
+        }
+        if (isLoadingMore) {
+            item(key = "sonara-home-load-more") {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 }
             }
         }

@@ -184,7 +184,6 @@ fun YouTubeMusicExplorer(
         hideKeyboard()
         saveRecent(query)
         onPlayTracks(songs, selectedIndex.coerceIn(songs.indices))
-        onDismiss()
     }
 
     fun submitSearch(value: String, selectedFilter: SearchFilter = filter) {

@@ -86,6 +86,8 @@ import com.mnzonex.sonara.source.youtube.YouTubeMusicCatalogProvider
 import com.mnzonex.sonara.source.youtube.model.Category
 import com.mnzonex.sonara.source.youtube.model.ExplorePage
 import com.mnzonex.sonara.source.youtube.model.MusicItem
+import com.mnzonex.sonara.source.youtube.model.Song
+import com.mnzonex.sonara.source.youtube.model.ArtistRef
 import com.mnzonex.sonara.source.youtube.model.Shelf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -118,18 +120,76 @@ fun SonaraAppShell(
     val tabStateHolder = rememberSaveableStateHolder()
     val playlists by viewModel.playlists.collectAsState()
     val favoriteTracks by viewModel.favoriteTracks.collectAsState()
+    val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsState()
     val savedTrackIds = remember(favoriteTracks) { favoriteTracks.mapTo(mutableSetOf()) { it.id } }
 
     var homeShelves by remember { mutableStateOf<List<Shelf>>(emptyList()) }
-    var explorePage by remember { mutableStateOf<ExplorePage?>(null) }
+    var homeContinuationToken by remember { mutableStateOf<String?>(null) }
     var homeLoading by remember { mutableStateOf(true) }
+    var homeLoadingMore by remember { mutableStateOf(false) }
+    var requestMoreHome by remember { mutableIntStateOf(0) }
     var homeError by remember { mutableStateOf<String?>(null) }
     var refreshHome by remember { mutableIntStateOf(0) }
+    var explorePage by remember { mutableStateOf<ExplorePage?>(null) }
+    var personalRelatedShelf by remember { mutableStateOf<Shelf?>(null) }
     var selectedCategory by remember { mutableStateOf<Category?>(null) }
     var categoryShelves by remember { mutableStateOf<List<Shelf>>(emptyList()) }
     var categoryLoading by remember { mutableStateOf(false) }
     var categoryError by remember { mutableStateOf<String?>(null) }
     var refreshCategory by remember { mutableIntStateOf(0) }
+
+    val heavyRotationShelf = remember(mostPlayedTracks) {
+        val songs = mostPlayedTracks.take(12).map { track ->
+            val videoId = track.playbackUri?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+            Song(
+                id = if (track.isLocal) Song.LOCAL_PREFIX + track.id else videoId ?: track.id,
+                title = track.title,
+                artists = track.artist.takeIf(String::isNotBlank)?.let { listOf(ArtistRef(it)) }.orEmpty(),
+                durationMs = track.durationMs,
+                thumbnail = track.artworkUri,
+                localUri = track.playbackUri.takeIf { track.isLocal }
+            )
+        }
+        songs.takeIf { it.isNotEmpty() }?.let {
+            Shelf("Your heavy rotation", it, "Based on what you listen to")
+        }
+    }
+
+    val topOnlineTrack = remember(mostPlayedTracks) {
+        mostPlayedTracks.firstOrNull { !it.isLocal && it.sourceId == YouTubeMusicCatalogProvider.PROVIDER_ID }
+    }
+    LaunchedEffect(topOnlineTrack?.id, youtubeMusicProvider) {
+        val videoId = topOnlineTrack?.playbackUri?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+        if (videoId == null) {
+            personalRelatedShelf = null
+            return@LaunchedEffect
+        }
+        personalRelatedShelf = null
+        try {
+            val next = youtubeMusicProvider.next(videoId)
+            val relatedId = next.relatedBrowseId
+            val relatedSongs = if (relatedId != null) {
+                youtubeMusicProvider.related(relatedId)
+                    .flatMap { it.items }
+                    .filterIsInstance<Song>()
+            } else emptyList()
+            val songs = (relatedSongs + next.songs)
+                .filterNot { it.id == videoId }
+                .distinctBy { it.id }
+                .take(12)
+            if (songs.isNotEmpty()) {
+                personalRelatedShelf = Shelf(
+                    "Because you listen to ${topOnlineTrack.artist}",
+                    songs,
+                    "Picked from your listening history"
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Listening-history items remain visible when online recommendations are unavailable.
+        }
+    }
 
     LaunchedEffect(youtubeMusicProvider, refreshHome) {
         homeLoading = true
@@ -139,14 +199,13 @@ fun SonaraAppShell(
                 try {
                     // Publish each successful response immediately. The Home feed can render
                     // as soon as either endpoint returns instead of waiting for the slower one.
-                    val shelves = withTimeoutOrNull(8_000L) {
-                        youtubeMusicProvider.home(pages = 1)
+                    val page = withTimeoutOrNull(8_000L) {
+                        youtubeMusicProvider.homePage()
                     } ?: throw SocketTimeoutException("Home request timed out")
-                    if (shelves.isNotEmpty()) {
-                        homeShelves = shelves
-                        homeLoading = false
-                    }
-                    Result.success(shelves)
+                    homeShelves = page.shelves
+                    homeContinuationToken = page.continuationToken
+                    if (page.shelves.isNotEmpty()) homeLoading = false
+                    Result.success(page.shelves)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -179,6 +238,27 @@ fun SonaraAppShell(
             else -> null
         }
         homeLoading = false
+    }
+
+    LaunchedEffect(youtubeMusicProvider, requestMoreHome) {
+        if (requestMoreHome == 0) return@LaunchedEffect
+        val token = homeContinuationToken ?: return@LaunchedEffect
+        if (homeLoadingMore) return@LaunchedEffect
+        homeLoadingMore = true
+        try {
+            val page = withTimeoutOrNull(8_000L) {
+                youtubeMusicProvider.homePage(token)
+            } ?: throw SocketTimeoutException("More music timed out")
+            homeShelves = (homeShelves + page.shelves)
+                .distinctBy { it.title + (it.subtitle ?: "") }
+            homeContinuationToken = page.continuationToken
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            homeError = "More music couldn't load. Scroll again to retry."
+        } finally {
+            homeLoadingMore = false
+        }
     }
 
     LaunchedEffect(selectedCategory, youtubeMusicProvider, refreshCategory) {
@@ -364,9 +444,6 @@ fun SonaraAppShell(
                             youtubeMusicProvider.toTracks(songs),
                             selectedIndex
                         )
-                        youtubeExplorerOpen = false
-                        explorerInitialQuery = ""
-                        explorerInitialItem = null
                         nowPlayingOpen = true
                     },
                     initialQuery = explorerInitialQuery,
@@ -390,10 +467,17 @@ fun SonaraAppShell(
                     when (selectedTab) {
                             SonaraTab.HOME -> YouTubeMusicHomeTab(
                                 shelves = if (selectedCategory == null) {
-                                    (homeShelves + explorePage?.shelves.orEmpty()).distinctBy { it.title }
+                                    (listOfNotNull(heavyRotationShelf, personalRelatedShelf) +
+                                        homeShelves + explorePage?.shelves.orEmpty())
+                                        .distinctBy { it.title }
                                 } else categoryShelves,
                                 shortcuts = explorePage?.shortcuts.orEmpty(),
                                 isLoading = if (selectedCategory == null) homeLoading else categoryLoading,
+                                isLoadingMore = homeLoadingMore,
+                                hasMore = selectedCategory == null && !homeContinuationToken.isNullOrBlank(),
+                                onLoadMore = {
+                                    if (!homeLoadingMore && !homeContinuationToken.isNullOrBlank()) requestMoreHome++
+                                },
                                 error = if (selectedCategory == null) homeError else categoryError,
                                 selectedCategory = selectedCategory,
                                 onSearch = { query ->
@@ -402,9 +486,18 @@ fun SonaraAppShell(
                                     youtubeExplorerOpen = true
                                 },
                                 onOpenItem = { item ->
-                                    explorerInitialQuery = ""
-                                    explorerInitialItem = item
-                                    youtubeExplorerOpen = true
+                                    val localSong = item as? Song
+                                    if (localSong?.isLocalFile == true) {
+                                        val localId = localSong.id.removePrefix(Song.LOCAL_PREFIX)
+                                        viewModel.uiState.value.tracks.firstOrNull { it.id == localId }?.let { track ->
+                                            viewModel.play(track)
+                                            nowPlayingOpen = true
+                                        }
+                                    } else {
+                                        explorerInitialQuery = ""
+                                        explorerInitialItem = item
+                                        youtubeExplorerOpen = true
+                                    }
                                 },
                                 onOpenCategory = { selectedCategory = it },
                                 onBackFromCategory = { selectedCategory = null },
@@ -435,7 +528,17 @@ fun SonaraAppShell(
         }
     }
 
-    if (nowPlayingOpen) {
+    AnimatedVisibility(
+        visible = nowPlayingOpen,
+        enter = slideInVertically(
+            animationSpec = tween(260),
+            initialOffsetY = { fullHeight -> fullHeight }
+        ) + fadeIn(tween(220)),
+        exit = slideOutVertically(
+            animationSpec = tween(220),
+            targetOffsetY = { fullHeight -> fullHeight }
+        ) + fadeOut(tween(180))
+    ) {
         NowPlayingHost(
             viewModel = viewModel,
             youtubeMusicProvider = youtubeMusicProvider,

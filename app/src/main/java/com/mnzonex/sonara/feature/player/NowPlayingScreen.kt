@@ -9,10 +9,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -55,6 +57,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -110,6 +113,7 @@ import android.graphics.Paint as AndroidPaint
 import com.mnzonex.sonara.R
 import com.mnzonex.sonara.core.designsystem.theme.AuroraBackdrop
 import com.mnzonex.sonara.core.designsystem.theme.GlassChip
+import com.mnzonex.sonara.core.designsystem.theme.GlassGlyphButton
 import com.mnzonex.sonara.core.designsystem.theme.GlassPanel
 import com.mnzonex.sonara.core.designsystem.theme.GradientCircleButton
 import com.mnzonex.sonara.core.designsystem.theme.SonaraGlyph
@@ -210,6 +214,7 @@ fun NowPlayingScreen(
     var playlistNameDraft by remember { mutableStateOf("") }
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val artworkAccent = rememberArtworkAccent(playback.artworkUri, playback.sourceUri)
     var downloadPermissionPending by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -342,9 +347,9 @@ fun NowPlayingScreen(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
                         listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                            MaterialTheme.colorScheme.background.copy(alpha = 0.62f),
-                            MaterialTheme.colorScheme.background.copy(alpha = 0.96f)
+                            artworkAccent.copy(alpha = 0.34f),
+                            artworkAccent.copy(alpha = 0.12f),
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.98f)
                         )
                     )
                 )
@@ -457,119 +462,62 @@ fun NowPlayingScreen(
                     }
                 }
 
-                val lyricsExpanded = panelExpanded && selectedPanel == PlayerPanel.LYRICS
-                val compactPlayer = panelExpanded && !lyricsExpanded
-                Column(
-                    modifier = Modifier
-                        .weight(if (lyricsExpanded) 0.18f else 1f)
-                        .fillMaxWidth()
-                        .then(
-                            if (lyricsExpanded || panelExpanded) Modifier
-                            else Modifier.verticalScroll(rememberScrollState())
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pointerInput(playback.currentTrackId) {
-                                var totalX = 0f
-                                var totalY = 0f
-                                detectDragGestures(
-                                    onDragEnd = {
-                                        if (totalY > 105f || totalX > 125f) onDismiss()
-                                        totalX = 0f
-                                        totalY = 0f
-                                    },
-                                    onDragCancel = {
-                                        totalX = 0f
-                                        totalY = 0f
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        totalX += dragAmount.x
-                                        totalY += dragAmount.y
-                                        change.consume()
-                                    }
-                                )
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        if (panelExpanded && selectedPanel == PlayerPanel.LYRICS) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                AnimatedContent(
+                    targetState = panelExpanded,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    transitionSpec = {
+                        (fadeIn(tween(230)) + slideInVertically(tween(230)) { it / 12 }) togetherWith
+                            (fadeOut(tween(170)) + slideOutVertically(tween(170)) { -it / 18 })
+                    },
+                    label = "player-artwork-mode"
+                ) { expanded ->
+                    if (!expanded) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            val artworkShape = RoundedCornerShape(22.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 310.dp)
+                                    .aspectRatio(1f)
+                                    .padding(horizontal = 4.dp)
+                                    .clip(artworkShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
                             ) {
                                 TrackArtwork(
                                     artworkUri = playback.artworkUri,
                                     sourceUri = playback.sourceUri,
                                     description = "Artwork for ${playback.title ?: "this song"}",
-                                    modifier = Modifier.size(58.dp).clip(RoundedCornerShape(10.dp)),
-                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                    shape = RoundedCornerShape(0.dp),
                                     contentScale = ContentScale.Crop
                                 )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        playback.title ?: "Unknown title",
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        playback.artist?.takeIf(String::isNotBlank) ?: "Unknown artist",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text("LYRICS", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             }
-                        } else {
-                        val artworkShape = RoundedCornerShape(20.dp)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = if (compactPlayer) 205.dp else 300.dp)
-                                .aspectRatio(1f)
-                                .padding(horizontal = if (compactPlayer) 54.dp else 7.dp)
-                                .clip(artworkShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, artworkShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            TrackArtwork(
-                                artworkUri = playback.artworkUri,
-                                sourceUri = playback.sourceUri,
-                                description = "Artwork for ${playback.title ?: "this song"}",
-                                modifier = Modifier.fillMaxSize(),
-                                shape = RoundedCornerShape(0.dp),
-                                contentScale = ContentScale.Crop
+                            Spacer(Modifier.height(18.dp))
+                            Text(
+                                playback.title ?: "Unknown title",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 23.sp,
+                                lineHeight = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                        }
-                        Spacer(Modifier.height(if (compactPlayer) 10.dp else 22.dp))
-                        Text(
-                            playback.title ?: "Unknown title",
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = if (compactPlayer) 20.sp else 24.sp,
-                            lineHeight = if (compactPlayer) 25.sp else 30.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            playback.artist?.takeIf(String::isNotBlank) ?: "Unknown artist",
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
-                            fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (!panelExpanded) {
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                playback.artist?.takeIf(String::isNotBlank) ?: "Unknown artist",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             SyncedLyricStrip(
                                 trackId = playback.currentTrackId.orEmpty(),
                                 lyrics = lyrics,
@@ -582,92 +530,163 @@ fun NowPlayingScreen(
                                 }
                             )
                         }
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                if (!lyricsExpanded) {
-                    PlayerTransportControls(
-                        playback = playback,
-                        progressState = progressState,
-                        onTogglePlayback = onTogglePlayback,
-                        onPrevious = onPrevious,
-                        onNext = onNext,
-                        onSeekTo = onSeekTo,
-                        onToggleShuffle = onToggleShuffle,
-                        onCycleRepeatMode = onCycleRepeatMode
-                    )
-                }
-
-                if (panelExpanded) {
-                    GlassPanel(
-                        modifier = Modifier.fillMaxWidth().then(
-                            if (lyricsExpanded) Modifier.weight(0.82f).fillMaxHeight()
-                            else Modifier.heightIn(max = if (selectedPanel == PlayerPanel.SOUND) 190.dp else 215.dp)
-                        ),
-                        shape = RoundedCornerShape(28.dp),
-                        borderAlpha = 0.28f,
-                        elevation = 11.dp
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (selectedPanel == PlayerPanel.LYRICS) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                selectedPanel.label.uppercase(),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.5.sp
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            when (selectedPanel) {
-                                PlayerPanel.LYRICS -> SynchronizedLyricsPanel(
-                                    trackId = playback.currentTrackId.orEmpty(),
-                                    lyrics = lyrics,
-                                    loading = lyricsLoading,
-                                    error = lyricsError,
-                                    progressState = progressState,
-                                    isPlaying = playback.isPlaying,
-                                    onRefresh = {
-                                        lyricsRefreshRequested = true
-                                        lyricsRefreshToken++
-                                    },
-                                    onSeekTo = onSeekTo
+                    } else {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp, top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(13.dp)
+                            ) {
+                                TrackArtwork(
+                                    artworkUri = playback.artworkUri,
+                                    sourceUri = playback.sourceUri,
+                                    description = "Artwork for ${playback.title ?: "this song"}",
+                                    modifier = Modifier.size(62.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentScale = ContentScale.Crop
                                 )
-                                PlayerPanel.UP_NEXT -> UpNextPanel(
-                                    isYouTubeMusic = videoId != null,
-                                    loading = queueLoading,
-                                    error = queueError,
-                                    songs = nextSongs,
-                                    onPlay = { index ->
-                                        if (nextSongs.isNotEmpty()) onPlayYouTubeQueue(nextSongs, index)
-                                    },
-                                    onShowRelated = {
-                                        selectedPanel = PlayerPanel.RELATED
-                                        panelExpanded = true
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        playback.title ?: "Unknown title",
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        playback.artist?.takeIf(String::isNotBlank) ?: "Unknown artist",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        selectedPanel.label.uppercase(),
+                                        color = artworkAccent,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.3.sp
+                                    )
+                                }
+                                GlassGlyphButton(
+                                    onClick = { panelExpanded = false },
+                                    glyph = "close",
+                                    size = 38.dp,
+                                    glyphSize = 18.dp
+                                )
+                            }
+                            AnimatedContent(
+                                targetState = selectedPanel,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                transitionSpec = {
+                                    (fadeIn(tween(210)) + slideInVertically(tween(210)) { it / 14 }) togetherWith
+                                        (fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 16 })
+                                },
+                                label = "player-panel-content"
+                            ) { panel ->
+                                when (panel) {
+                                    PlayerPanel.LYRICS -> SynchronizedLyricsPanel(
+                                        trackId = playback.currentTrackId.orEmpty(),
+                                        lyrics = lyrics,
+                                        loading = lyricsLoading,
+                                        error = lyricsError,
+                                        progressState = progressState,
+                                        isPlaying = playback.isPlaying,
+                                        onRefresh = {
+                                            lyricsRefreshRequested = true
+                                            lyricsRefreshToken++
+                                        },
+                                        onSeekTo = onSeekTo,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    PlayerPanel.UP_NEXT -> Column(
+                                        modifier = Modifier.fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(bottom = 8.dp)
+                                    ) {
+                                        Text(
+                                            "UP NEXT",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.4.sp
+                                        )
+                                        Spacer(Modifier.height(9.dp))
+                                        UpNextPanel(
+                                            isYouTubeMusic = videoId != null,
+                                            loading = queueLoading,
+                                            error = queueError,
+                                            songs = nextSongs,
+                                            onPlay = { index ->
+                                                if (nextSongs.isNotEmpty()) onPlayYouTubeQueue(nextSongs, index)
+                                            },
+                                            onShowRelated = {
+                                                selectedPanel = PlayerPanel.RELATED
+                                                panelExpanded = true
+                                            }
+                                        )
                                     }
-                                )
-                                PlayerPanel.RELATED -> RelatedPanel(
-                                    isYouTubeMusic = videoId != null,
-                                    loading = relatedLoading,
-                                    error = relatedError,
-                                    songs = relatedSongs,
-                                    onPlay = { index ->
-                                        relatedSongs.getOrNull(index)?.let {
-                                            onPlayYouTubeQueue(listOf(it), 0)
-                                        }
+                                    PlayerPanel.RELATED -> Column(
+                                        modifier = Modifier.fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(bottom = 8.dp)
+                                    ) {
+                                        Text(
+                                            "RELATED",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.4.sp
+                                        )
+                                        Spacer(Modifier.height(9.dp))
+                                        RelatedPanel(
+                                            isYouTubeMusic = videoId != null,
+                                            loading = relatedLoading,
+                                            error = relatedError,
+                                            songs = relatedSongs,
+                                            onPlay = { index ->
+                                                relatedSongs.getOrNull(index)?.let {
+                                                    onPlayYouTubeQueue(listOf(it), 0)
+                                                }
+                                            }
+                                        )
                                     }
-                                )
-                                PlayerPanel.SOUND -> PlayerSoundControls()
+                                    PlayerPanel.SOUND -> Column(
+                                        modifier = Modifier.fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(bottom = 8.dp)
+                                    ) {
+                                        Text(
+                                            "SOUND EXPERIENCE",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.4.sp
+                                        )
+                                        Spacer(Modifier.height(9.dp))
+                                        PlayerSoundControls()
+                                    }
+                                }
                             }
                         }
                     }
                 }
+
+                PlayerTransportControls(
+                    playback = playback,
+                    progressState = progressState,
+                    onTogglePlayback = onTogglePlayback,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onSeekTo = onSeekTo,
+                    onToggleShuffle = onToggleShuffle,
+                    onCycleRepeatMode = onCycleRepeatMode,
+                    compact = panelExpanded
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -801,47 +820,52 @@ private fun PlayerPanelAction(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-            else MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
-        border = BorderStroke(
-            1.dp,
-            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
-        ),
-        shadowElevation = if (selected) 3.dp else 1.dp
+    val glyph = when (label) {
+        "Up Next" -> "queue"
+        "Lyrics" -> "lyrics"
+        else -> "sound"
+    }
+    Column(
+        modifier = modifier
+            .height(58.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 7.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                    else Color.Transparent
+                ),
+            contentAlignment = Alignment.Center
         ) {
             SonaraGlyph(
-                kind = when (label) {
-                    "Up Next" -> "queue"
-                    "Lyrics" -> "lyrics"
-                    else -> "sound"
+                glyph,
+                tint = when {
+                    !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    selected -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                tint = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                    else if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                size = 18.dp
-            )
-            Text(
-                label,
-                modifier = Modifier.padding(start = 6.dp),
-                color = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                    else if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1
+                size = 19.dp
             )
         }
+        Text(
+            label,
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                selected -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }
 
@@ -960,7 +984,7 @@ private fun RelatedPanel(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
                 fontSize = 13.sp
             )
-            else -> songs.take(8).forEachIndexed { index, song ->
+            else -> songs.forEachIndexed { index, song ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1031,7 +1055,7 @@ private fun UpNextPanel(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
                 fontSize = 13.sp
             )
-            else -> songs.take(8).forEachIndexed { index, song ->
+            else -> songs.forEachIndexed { index, song ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1440,18 +1464,12 @@ private fun PlayerTransportControls(
     onNext: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
-    onCycleRepeatMode: () -> Unit
+    onCycleRepeatMode: () -> Unit,
+    compact: Boolean = false
 ) {
     val duration = playback.durationMs.coerceAtLeast(0L)
-
-    GlassPanel(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-        shape = RoundedCornerShape(28.dp),
-        borderAlpha = 0.20f,
-        elevation = 8.dp
-    ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+        modifier = Modifier.fillMaxWidth().padding(top = if (compact) 5.dp else 9.dp, bottom = 3.dp)
     ) {
         PlayerSeekBar(
             trackId = playback.currentTrackId,
@@ -1459,41 +1477,38 @@ private fun PlayerTransportControls(
             progressState = progressState,
             onSeekTo = onSeekTo
         )
-
-        Spacer(Modifier.height(13.dp))
+        Spacer(Modifier.height(if (compact) 5.dp else 10.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = if (compact) 0.dp else 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
                 onClick = onToggleShuffle,
-                modifier = Modifier.size(42.dp).semantics { contentDescription = "Shuffle" }
+                modifier = Modifier.size(40.dp).semantics { contentDescription = "Shuffle" }
             ) {
                 SonaraGlyph(
-                    kind = "shuffle",
-                    tint = if (playback.shuffleEnabled) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.66f)
+                    "shuffle",
+                    if (playback.shuffleEnabled) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-
             IconButton(
                 onClick = onPrevious,
-                modifier = Modifier.size(48.dp).semantics { contentDescription = "Previous track" }
+                modifier = Modifier.size(44.dp).semantics { contentDescription = "Previous track" }
             ) {
-                SonaraGlyph(kind = "previous", tint = MaterialTheme.colorScheme.onBackground, size = 27.dp)
+                SonaraGlyph("previous", MaterialTheme.colorScheme.onBackground, 25.dp)
             }
-
             GradientCircleButton(
                 onClick = onTogglePlayback,
-                size = 68.dp,
+                size = if (compact) 54.dp else 64.dp,
                 modifier = Modifier.semantics {
                     contentDescription = if (playback.isPlaying || playback.isBuffering) "Pause song" else "Play song"
                 }
             ) {
                 if (playback.isBuffering) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(56.dp),
+                        modifier = Modifier.size(if (compact) 44.dp else 54.dp),
                         color = Color.White,
                         strokeWidth = 2.dp
                     )
@@ -1501,22 +1516,20 @@ private fun PlayerTransportControls(
                     SonaraGlyph(
                         if (playback.isPlaying) "pause" else "play",
                         Color.White,
-                        if (playback.isPlaying) 29.dp else 36.dp
+                        if (playback.isPlaying) 26.dp else 32.dp
                     )
                 }
             }
-
             IconButton(
                 onClick = onNext,
                 enabled = playback.currentIndex >= 0 && playback.currentIndex < playback.queueSize - 1,
-                modifier = Modifier.size(48.dp).semantics { contentDescription = "Next track" }
+                modifier = Modifier.size(44.dp).semantics { contentDescription = "Next track" }
             ) {
-                SonaraGlyph(kind = "next", tint = MaterialTheme.colorScheme.onBackground, size = 27.dp)
+                SonaraGlyph("next", MaterialTheme.colorScheme.onBackground, 25.dp)
             }
-
             IconButton(
                 onClick = onCycleRepeatMode,
-                modifier = Modifier.size(42.dp).semantics {
+                modifier = Modifier.size(40.dp).semantics {
                     contentDescription = when (playback.repeatMode) {
                         1 -> "Repeat one"
                         2 -> "Repeat all"
@@ -1526,11 +1539,9 @@ private fun PlayerTransportControls(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     val repeatTint = if (playback.repeatMode == 0) {
-                        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.66f)
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    }
-                    SonaraGlyph(kind = "repeat", tint = repeatTint, size = 23.dp)
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else MaterialTheme.colorScheme.primary
+                    SonaraGlyph("repeat", repeatTint, 22.dp)
                     if (playback.repeatMode == 1) {
                         Text(
                             "1",
@@ -1543,18 +1554,16 @@ private fun PlayerTransportControls(
                 }
             }
         }
-
         playback.errorMessage?.let { message ->
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(7.dp))
             Text(
                 message,
                 color = MaterialTheme.colorScheme.error,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
                 modifier = Modifier.fillMaxWidth()
             )
         }
-    }
     }
 }
 
@@ -1597,21 +1606,21 @@ private fun rememberLiveLyricPosition(
     progressState: StateFlow<PlaybackProgress>,
     offsetMs: Long,
     isPlaying: Boolean
-): Long {
+): State<Long> {
     val progress by progressState.collectAsState()
-    var positionMs by remember(trackId) {
+    val positionMs = remember(trackId) {
         mutableLongStateOf(progress.positionMs + offsetMs)
     }
 
     LaunchedEffect(trackId, progress.positionMs, isPlaying, offsetMs) {
         val anchorPosition = (progress.positionMs + offsetMs).coerceAtLeast(0L)
-        positionMs = anchorPosition
+        positionMs.longValue = anchorPosition
         if (!isPlaying) return@LaunchedEffect
 
         val anchorTime = SystemClock.elapsedRealtime()
         while (isActive) {
             delay(100L)
-            positionMs = (anchorPosition + SystemClock.elapsedRealtime() - anchorTime)
+            positionMs.longValue = (anchorPosition + SystemClock.elapsedRealtime() - anchorTime)
                 .coerceAtLeast(0L)
         }
     }
@@ -1628,10 +1637,11 @@ private fun SyncedLyricStrip(
     onOpen: () -> Unit
 ) {
     val synced = lyrics as? Lyrics.Synced ?: return
-    val position = rememberLiveLyricPosition(trackId, progressState, offsetMs, isPlaying)
-    val activeIndex = remember(synced.lines, position) {
-        Lrc.activeLine(synced.lines, position)
-    }
+    val positionState = rememberLiveLyricPosition(trackId, progressState, offsetMs, isPlaying)
+    val position = positionState.value
+    val activeIndex = remember(synced.lines, positionState) {
+        derivedStateOf { Lrc.activeLine(synced.lines, positionState.value) }
+    }.value
     val line = synced.lines.getOrNull(activeIndex) ?: return
     val colors = MaterialTheme.colorScheme
 
@@ -1694,7 +1704,8 @@ private fun SynchronizedLyricsPanel(
     progressState: StateFlow<PlaybackProgress>,
     isPlaying: Boolean,
     onRefresh: () -> Unit,
-    onSeekTo: (Long) -> Unit
+    onSeekTo: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
     val sourceLabel = when (lyrics.source) {
@@ -1709,7 +1720,7 @@ private fun SynchronizedLyricsPanel(
     }
 
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
+        modifier = modifier.fillMaxSize().padding(top = 2.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
@@ -1750,12 +1761,13 @@ private fun SynchronizedLyricsPanel(
                 progressState = progressState,
                 offsetMs = 0L,
                 isPlaying = isPlaying,
-                onSeekTo = onSeekTo
+                onSeekTo = onSeekTo,
+                modifier = Modifier.weight(1f).fillMaxWidth()
             )
             is Lyrics.Plain -> {
                 val lines = remember(lyrics.text) { lyrics.text.replace("\r", "").lines() }
                 androidx.compose.foundation.lazy.LazyColumn(
-                    modifier = Modifier.fillMaxWidth().height(420.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(11.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 18.dp)
                 ) {
@@ -1776,7 +1788,7 @@ private fun SynchronizedLyricsPanel(
             }
             is Lyrics.None -> {
                 Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -1806,11 +1818,12 @@ private fun SyncedLyricsList(
     progressState: StateFlow<PlaybackProgress>,
     offsetMs: Long,
     isPlaying: Boolean,
-    onSeekTo: (Long) -> Unit
+    onSeekTo: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val position = rememberLiveLyricPosition(trackId, progressState, offsetMs, isPlaying)
-    val activeIndex = remember(lyrics.lines, position) {
-        Lrc.activeLine(lyrics.lines, position)
+    val positionState = rememberLiveLyricPosition(trackId, progressState, offsetMs, isPlaying)
+    val activeIndex by remember(lyrics.lines, positionState) {
+        derivedStateOf { Lrc.activeLine(lyrics.lines, positionState.value) }
     }
     val colors = MaterialTheme.colorScheme
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -1835,7 +1848,7 @@ private fun SyncedLyricsList(
 
     androidx.compose.foundation.lazy.LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxWidth().height(420.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 20.dp)
     ) {
@@ -1844,10 +1857,13 @@ private fun SyncedLyricsList(
             key = { index, line -> index.toString() + "-" + line.start + "-" + line.text.hashCode() }
         ) { index, line ->
             val active = index == activeIndex
+            // Only the active line subscribes to the 100 ms playback clock; the other visible
+            // rows remain stable until the active lyric changes.
+            val linePosition = if (active) positionState.value else 0L
             Text(
                 text = lyricLineText(
                     line = line,
-                    positionMs = position,
+                    positionMs = linePosition,
                     activeLine = active,
                     activeColor = colors.primary,
                     inactiveColor = colors.onSurface.copy(alpha = 0.50f)

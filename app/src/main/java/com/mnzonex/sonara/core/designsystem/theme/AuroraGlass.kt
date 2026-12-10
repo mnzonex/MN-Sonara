@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -67,33 +68,32 @@ fun AuroraBackdrop(modifier: Modifier = Modifier) {
         modifier
             .fillMaxSize()
             .background(base)
-            .drawBehind {
+            .drawWithCache {
                 val w = size.width
                 val h = size.height
                 val strong = if (dark) 0.34f else 0.20f
                 val mid = if (dark) 0.20f else 0.14f
                 val soft = if (dark) 0.15f else 0.12f
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(SonaraPalette.Violet.copy(alpha = strong), Color.Transparent),
-                        center = Offset(w * 0.05f, h * 0.0f),
-                        radius = w * 1.15f
-                    )
+                val violet = Brush.radialGradient(
+                    colors = listOf(SonaraPalette.Violet.copy(alpha = strong), Color.Transparent),
+                    center = Offset(w * 0.05f, h * 0.0f),
+                    radius = w * 1.15f
                 )
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(SonaraPalette.Fuchsia.copy(alpha = mid), Color.Transparent),
-                        center = Offset(w * 1.0f, h * 0.36f),
-                        radius = w * 0.95f
-                    )
+                val fuchsia = Brush.radialGradient(
+                    colors = listOf(SonaraPalette.Fuchsia.copy(alpha = mid), Color.Transparent),
+                    center = Offset(w * 1.0f, h * 0.36f),
+                    radius = w * 0.95f
                 )
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(SonaraPalette.Cyan.copy(alpha = soft), Color.Transparent),
-                        center = Offset(w * 0.0f, h * 1.0f),
-                        radius = w * 1.0f
-                    )
+                val cyan = Brush.radialGradient(
+                    colors = listOf(SonaraPalette.Cyan.copy(alpha = soft), Color.Transparent),
+                    center = Offset(w * 0.0f, h * 1.0f),
+                    radius = w * 1.0f
                 )
+                onDrawBehind {
+                    drawRect(violet)
+                    drawRect(fuchsia)
+                    drawRect(cyan)
+                }
             }
     )
 }

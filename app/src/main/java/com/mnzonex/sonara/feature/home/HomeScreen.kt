@@ -126,6 +126,7 @@ fun LibraryScreen(
     var selectedCollection by remember { mutableStateOf<LibraryCollection?>(null) }
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var localSearchQuery by remember { mutableStateOf("") }
+    var showLibrarySearch by remember { mutableStateOf(false) }
     var librarySort by remember { mutableStateOf(LibrarySort.TITLE_AZ) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
@@ -180,12 +181,11 @@ fun LibraryScreen(
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                text = "ON DEVICE",
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.2.sp
+            GlassGlyphButton(
+                onClick = { showLibrarySearch = !showLibrarySearch },
+                glyph = if (showLibrarySearch) "close" else "search",
+                size = 44.dp,
+                glyphSize = 20.dp
             )
         }
 
@@ -237,45 +237,47 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SonaraSearchField(
-                value = localSearchQuery,
-                onValueChange = { localSearchQuery = it },
-                placeholder = "Find songs, artists or albums",
-                modifier = Modifier.weight(1f)
-            )
-            Box {
-                GlassGlyphButton(
-                    onClick = { browseMenuExpanded = true },
-                    glyph = "library",
-                    size = 50.dp,
-                    glyphSize = 21.dp
+        if (showLibrarySearch || localSearchQuery.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SonaraSearchField(
+                    value = localSearchQuery,
+                    onValueChange = { localSearchQuery = it },
+                    placeholder = "Find songs, artists or albums",
+                    modifier = Modifier.weight(1f)
                 )
-                DropdownMenu(
-                    expanded = browseMenuExpanded,
-                    onDismissRequest = { browseMenuExpanded = false }
-                ) {
-                    LibrarySection.entries
-                        .filterNot { it == LibrarySection.SONGS || it == LibrarySection.DOWNLOADED }
-                        .forEach { section ->
-                            DropdownMenuItem(
-                                text = { Text(section.label) },
-                                onClick = {
-                                    selectedSection = section
-                                    librarySort = when (section) {
-                                        LibrarySection.RECENT -> LibrarySort.RECENTLY_PLAYED
-                                        LibrarySection.MOST_PLAYED -> LibrarySort.MOST_PLAYED
-                                        LibrarySection.RECENTLY_ADDED -> LibrarySort.RECENTLY_ADDED
-                                        else -> LibrarySort.TITLE_AZ
+                Box {
+                    GlassGlyphButton(
+                        onClick = { browseMenuExpanded = true },
+                        glyph = "library",
+                        size = 50.dp,
+                        glyphSize = 21.dp
+                    )
+                    DropdownMenu(
+                        expanded = browseMenuExpanded,
+                        onDismissRequest = { browseMenuExpanded = false }
+                    ) {
+                        LibrarySection.entries
+                            .filterNot { it == LibrarySection.SONGS || it == LibrarySection.DOWNLOADED }
+                            .forEach { section ->
+                                DropdownMenuItem(
+                                    text = { Text(section.label) },
+                                    onClick = {
+                                        selectedSection = section
+                                        librarySort = when (section) {
+                                            LibrarySection.RECENT -> LibrarySort.RECENTLY_PLAYED
+                                            LibrarySection.MOST_PLAYED -> LibrarySort.MOST_PLAYED
+                                            LibrarySection.RECENTLY_ADDED -> LibrarySort.RECENTLY_ADDED
+                                            else -> LibrarySort.TITLE_AZ
+                                        }
+                                        browseMenuExpanded = false
                                     }
-                                    browseMenuExpanded = false
-                                }
-                            )
-                        }
+                                )
+                            }
+                    }
                 }
             }
         }

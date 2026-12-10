@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
@@ -20,6 +21,7 @@ import com.mnzonex.sonara.core.database.DownloadEntity
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.source.youtube.stream.StreamResolver
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
@@ -118,6 +120,8 @@ class TrackDownloads(
         folder.resolve("$fileId.webm").delete()
         folder.resolve("$fileId.m4a.part").delete()
         folder.resolve("$fileId.webm.part").delete()
+        folder.resolve("$fileId.artwork").delete()
+        folder.resolve("$fileId.artwork.part").delete()
         dao.delete(trackId)
     }
 
@@ -228,15 +232,67 @@ class TrackDownloads(
                 part.copyTo(target, overwrite = true)
                 part.delete()
             }
+            val offlineArtwork = saveArtwork(videoId, entry.artworkUri) ?: entry.artworkUri
             dao.put(entry.copy(
                 state = DownloadEntity.COMPLETE,
                 filePath = target.absolutePath,
+                artworkUri = offlineArtwork,
                 bytesDownloaded = target.length(),
                 totalBytes = target.length(),
                 updatedAtEpochMs = System.currentTimeMillis(),
                 error = null
             ))
         }
+
+    /** Download cover art into app-private storage so the Downloads list works offline too. */
+    private fun saveArtwork(videoId: String, artworkUri: String?): String? {
+        val url = artworkUri?.takeIf {
+            it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+        } ?: return null
+        val fileId = safeFileId(videoId)
+        val target = folder(context).resolve("$fileId.artwork")
+        val part = folder(context).resolve("$fileId.artwork.part")
+        return try {
+            val saved = http.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+                if (!response.isSuccessful) return@use false
+                val body = response.body ?: return@use false
+                if (body.contentLength() > MAX_ARTWORK_BYTES) return@use false
+                var copied = 0L
+                var tooLarge = false
+                body.byteStream().use { input ->
+                    FileOutputStream(part).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) continue
+                            copied += count
+                            if (copied > MAX_ARTWORK_BYTES) {
+                                tooLarge = true
+                                break
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                if (tooLarge || copied <= 0L) {
+                    part.delete()
+                    false
+                } else {
+                    if (target.exists()) target.delete()
+                    if (!part.renameTo(target)) {
+                        part.copyTo(target, overwrite = true)
+                        part.delete()
+                    }
+                    target.isFile && target.length() > 0L
+                }
+            }
+            if (saved) Uri.fromFile(target).toString() else null
+        } catch (_: Exception) {
+            part.delete()
+            null
+        }
+    }
 
     /** DataSource calls this synchronously with the raw YouTube video ID. */
     fun fileFor(videoId: String): File? {
@@ -282,6 +338,7 @@ class TrackDownloads(
         const val KEY_TRACK_ID = "track_id"
         const val DOWNLOAD_CHANNEL = "sonara_downloads"
         private const val CHUNK_BYTES = 4L * 1024L * 1024L
+        private const val MAX_ARTWORK_BYTES = 8L * 1024L * 1024L
         private val EXPIRED_CODES = setOf(401, 403, 410)
         private const val SONARA_YTM_PREFIX = "sonara://ytm/"
 
