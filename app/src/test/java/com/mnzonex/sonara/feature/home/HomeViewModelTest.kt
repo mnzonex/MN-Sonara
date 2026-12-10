@@ -525,6 +525,9 @@ class HomeViewModelTest {
         override suspend fun recordLocalPlay(trackId: String, listenedDurationMs: Long) {
             recordedTrackIds += trackId
         }
+        override suspend fun recordOnlinePlay(track: Track) {
+            recordedTrackIds += track.id
+        }
         override suspend fun createPlaylist(name: String): String = "playlist"
         override suspend fun renamePlaylist(playlistId: String, name: String) = Unit
         override suspend fun deletePlaylist(playlistId: String) = Unit
