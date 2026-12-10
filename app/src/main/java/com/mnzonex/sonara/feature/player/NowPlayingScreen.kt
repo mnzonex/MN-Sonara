@@ -215,6 +215,7 @@ fun NowPlayingScreen(
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val artworkAccent = rememberArtworkAccent(playback.artworkUri, playback.sourceUri)
+    val minimizeDragThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
     var downloadPermissionPending by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -362,6 +363,37 @@ fun NowPlayingScreen(
                     .padding(horizontal = 22.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(24.dp)
+                        .pointerInput(onDismiss, minimizeDragThresholdPx) {
+                            var verticalDrag = 0f
+                            detectDragGestures(
+                                onDrag = { change, dragAmount ->
+                                    if (kotlin.math.abs(dragAmount.y) > kotlin.math.abs(dragAmount.x)) {
+                                        verticalDrag += dragAmount.y
+                                        change.consume()
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (verticalDrag >= minimizeDragThresholdPx) onDismiss()
+                                    verticalDrag = 0f
+                                },
+                                onDragCancel = { verticalDrag = 0f }
+                            )
+                        }
+                        .semantics { contentDescription = "Drag down to minimize player" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .width(42.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f))
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically

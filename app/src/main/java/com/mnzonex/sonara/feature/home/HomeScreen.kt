@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +57,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -1214,6 +1217,7 @@ internal fun MiniPlayer(
     onOpen: () -> Unit,
     onTogglePlayback: () -> Unit
 ) {
+    val expandDragThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -1222,6 +1226,22 @@ internal fun MiniPlayer(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth()
+                .pointerInput(onOpen, expandDragThresholdPx) {
+                    var verticalDrag = 0f
+                    detectDragGestures(
+                        onDrag = { change, dragAmount ->
+                            if (kotlin.math.abs(dragAmount.y) > kotlin.math.abs(dragAmount.x)) {
+                                verticalDrag += dragAmount.y
+                                change.consume()
+                            }
+                        },
+                        onDragEnd = {
+                            if (verticalDrag <= -expandDragThresholdPx) onOpen()
+                            verticalDrag = 0f
+                        },
+                        onDragCancel = { verticalDrag = 0f }
+                    )
+                }
                 .clickable(onClick = onOpen)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
