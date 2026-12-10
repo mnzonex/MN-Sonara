@@ -44,10 +44,10 @@ jobs:
           gradle-version: '9.3.1'
 
       - name: Run unit tests
-        run: gradle :app:testPerfUnitTest
+        run: gradle :app:testDebugUnitTest
 
       - name: Compile Android instrumentation tests
-        run: gradle :app:compilePerfAndroidTestKotlin
+        run: gradle :app:compileDebugAndroidTestKotlin
 
       - name: Build Perf APK
         run: gradle :app:assemblePerf
