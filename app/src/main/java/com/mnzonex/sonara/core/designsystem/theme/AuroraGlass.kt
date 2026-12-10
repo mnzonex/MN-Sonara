@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
@@ -110,13 +111,18 @@ private fun glassFill(tint: Color): Color {
 }
 
 @Composable
-private fun rememberGlassSheen(): Brush {
+private fun rememberGlassSurfaceBrush(tint: Color): Brush {
     val dark = LocalSonaraDark.current
-    return remember(dark) {
+    val fill = glassFill(tint)
+    return remember(dark, fill) {
+        // Composite the translucent fill and diagonal white sheen into one brush.
+        // This preserves the same layered glass colours with one background draw pass.
+        val sheenStart = Color.White.copy(alpha = if (dark) 0.10f else 0.55f)
+        val sheenEnd = Color.White.copy(alpha = if (dark) 0.015f else 0.05f)
         Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = if (dark) 0.10f else 0.55f),
-                Color.White.copy(alpha = if (dark) 0.015f else 0.05f)
+                sheenStart.compositeOver(fill),
+                sheenEnd.compositeOver(fill)
             )
         )
     }
@@ -168,14 +174,12 @@ fun GlassPanel(
     elevation: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val fill = glassFill(tint)
-    val sheen = rememberGlassSheen()
+    val surfaceBrush = rememberGlassSurfaceBrush(tint)
     val edge = rememberGlassEdge(borderColor, borderAlpha)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(fill)
-            .background(sheen)
+            .background(surfaceBrush)
             .border(1.dp, edge, shape),
         content = content
     )
@@ -186,13 +190,11 @@ fun Modifier.auroraGlass(
     shape: RoundedCornerShape = RoundedCornerShape(SonaraDimens.TileRadius),
     borderAlpha: Float = 1f
 ): Modifier {
-    val fill = glassFill(Color.Unspecified)
-    val sheen = rememberGlassSheen()
+    val surfaceBrush = rememberGlassSurfaceBrush(Color.Unspecified)
     val edge = rememberGlassEdge(Color.Unspecified, borderAlpha)
     return this
         .clip(shape)
-        .background(fill)
-        .background(sheen)
+        .background(surfaceBrush)
         .border(1.dp, edge, shape)
 }
 
