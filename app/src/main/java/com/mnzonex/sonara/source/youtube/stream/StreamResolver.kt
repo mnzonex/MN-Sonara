@@ -8,6 +8,7 @@ import java.net.NoRouteToHostException
 import java.net.SocketException
 import java.net.UnknownHostException
 import java.net.URLDecoder
+import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -192,7 +193,9 @@ class StreamResolver(
     /** Whether the phone's connection goes through a VPN, for the message. */
     private val onVpn: () -> Boolean = { false },
 ) {
-    private val cache = ConcurrentHashMap<String, ResolvedStream>()
+    private val cacheLock = Any()
+    // Audio URLs expire; bound the process cache so long listening sessions stay predictable.
+    private val cache = LinkedHashMap<String, ResolvedStream>(MAX_CACHED_STREAMS + 1, 0.75f, true)
     private val failedRoutes = ConcurrentHashMap<String, MutableSet<Route>>()
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -225,17 +228,36 @@ class StreamResolver(
         initNewPipe(client)
     }
 
-    fun cached(videoId: String): ResolvedStream? =
-        cache[videoId]?.takeIf { it.expiresAt - System.currentTimeMillis() > MARGIN_MS }
+    fun cached(videoId: String): ResolvedStream? = synchronized(cacheLock) {
+        val stream = cache[videoId] ?: return@synchronized null
+        if (stream.expiresAt - System.currentTimeMillis() > MARGIN_MS) {
+            stream
+        } else {
+            synchronized(cacheLock) { cache.remove(videoId) }
+            null
+        }
+    }
+
+    private fun rememberResolved(videoId: String, stream: ResolvedStream) {
+        synchronized(cacheLock) {
+            cache[videoId] = stream
+            while (cache.size > MAX_CACHED_STREAMS) {
+                val iterator = cache.entries.iterator()
+                if (!iterator.hasNext()) break
+                iterator.next()
+                iterator.remove()
+            }
+        }
+    }
 
     fun forget(videoId: String) {
-        cache.remove(videoId)
+        synchronized(cacheLock) { cache.remove(videoId) }
         failedRoutes.remove(videoId)
     }
 
     /** Invalidate one expired/rejected player client and continue through the remaining routes. */
     fun forget(videoId: String, failedVia: String) {
-        cache.remove(videoId)
+        synchronized(cacheLock) { cache.remove(videoId) }
         val routeName = failedVia.substringBefore('+').trim()
         val route = Route.entries.firstOrNull { it.name.equals(routeName, ignoreCase = true) }
             ?: return
@@ -245,7 +267,9 @@ class StreamResolver(
     /** Blocking; call off the main thread (ExoPlayer's loader threads are fine). */
     fun resolveBlocking(videoId: String): ResolvedStream {
         cached(videoId)?.let { return it }
-        return extract(videoId, quality()).also { cache[videoId] = it }
+        val resolved = extract(videoId, quality())
+        rememberResolved(videoId, resolved)
+        return resolved
     }
 
     /** A fresh URL at the download quality; not cached, downloads ask once. */
@@ -569,6 +593,7 @@ class StreamResolver(
         }
     }
     companion object {
+        private const val MAX_CACHED_STREAMS = 128
         private const val MARGIN_MS = 10 * 60_000L
         private const val STICKY_MS = 30 * 60_000L
         private const val FAIL_FAST_MS = 5 * 60_000L

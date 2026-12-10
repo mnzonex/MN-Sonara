@@ -5,6 +5,8 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -54,6 +56,21 @@ class StreamResolverTest {
         assertEquals(listOf(first), probedStreams)
     }
 
+    @Test
+    fun evictsLeastRecentlyUsedStreamUrlsWhenCacheIsFull() {
+        resolver.resolveBlocking("video0")
+        for (index in 1 until 128) {
+            resolver.resolveBlocking("video$index")
+        }
+
+        // Touch the first entry so the second entry becomes least recently used.
+        assertNotNull(resolver.cached("video0"))
+        resolver.resolveBlocking("video128")
+
+        assertNotNull(resolver.cached("video0"))
+        assertNull(resolver.cached("video1"))
+        assertNotNull(resolver.cached("video128"))
+    }
     @Test
     fun refreshesAStreamUrlWhenItIsCloseToExpiry() {
         resolver.newPipeRoute = { videoId, _ ->
