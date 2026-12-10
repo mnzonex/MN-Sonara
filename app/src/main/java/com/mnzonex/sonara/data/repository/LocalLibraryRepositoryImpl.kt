@@ -1,6 +1,7 @@
 package com.mnzonex.sonara.data.repository
 
 import com.mnzonex.sonara.core.database.LocalTrackDao
+import com.mnzonex.sonara.core.database.OnlinePlayHistoryEntity
 import com.mnzonex.sonara.core.database.PlaylistEntity
 import com.mnzonex.sonara.core.database.SavedTrackEntity
 import com.mnzonex.sonara.data.mapper.toDomain
