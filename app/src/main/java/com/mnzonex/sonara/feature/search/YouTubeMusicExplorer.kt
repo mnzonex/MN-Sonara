@@ -1,4 +1,4 @@
-﻿package com.mnzonex.sonara.feature.search
+package com.mnzonex.sonara.feature.search
 
 import android.content.Context
 import androidx.core.content.edit
@@ -222,7 +222,12 @@ fun YouTubeMusicExplorer(
 
     fun selectItem(item: MusicItem) {
         when (item) {
-            is Song -> playSongs(listOf(item))
+            is Song -> {
+                // A song has no catalogue detail page. Clear a stale selected item so a tap
+                // can never fall through to the empty "No details are available" screen.
+                clearDetail()
+                playSongs(listOf(item))
+            }
             is AlbumItem -> {
                 selectedItem = item
                 albumPage = null

@@ -19,10 +19,23 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.mnzonex.sonara.R
 import com.mnzonex.sonara.SonaraApplication
+import com.mnzonex.sonara.domain.repository.LocalLibraryRepository
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.cancel
 
 @UnstableApi
 class SonaraPlaybackService : MediaSessionService() {
@@ -33,6 +46,8 @@ class SonaraPlaybackService : MediaSessionService() {
     private var audioEffectsController: SonaraAudioEffectsController? = null
     private var spatialAudioProcessor: SonaraSpatialAudioProcessor? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
+    private val listeningScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var listeningJob: Job? = null
 
     private val fadeHandler = Handler(Looper.getMainLooper())
     private var fadeRunnable: Runnable? = null
@@ -103,7 +118,12 @@ class SonaraPlaybackService : MediaSessionService() {
 
         installTrackFadeIn(exoPlayer)
         player = exoPlayer
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this).build().apply {
+            setSmallIcon(R.drawable.ic_sonara_notification)
+        }
+        setMediaNotificationProvider(notificationProvider)
         mediaSession = MediaSession.Builder(this, exoPlayer).build()
+        startListeningTimeTracking(exoPlayer, container.localLibraryRepository)
     }
 
     /**
@@ -219,9 +239,95 @@ class SonaraPlaybackService : MediaSessionService() {
         fadeHandler.post(step)
     }
 
+    private fun startListeningTimeTracking(
+        exoPlayer: ExoPlayer,
+        repository: LocalLibraryRepository
+    ) {
+        listeningJob?.cancel()
+        listeningJob = listeningScope.launch {
+            var trackedMediaId: String? = null
+            var trackedSourceId: String? = null
+            var segmentStartedAtEpochMs = 0L
+            var accumulatedMs = 0L
+            var lastTickElapsedMs = SystemClock.elapsedRealtime()
+
+            suspend fun flushSegment() {
+                val mediaId = trackedMediaId
+                val sourceId = trackedSourceId
+                val duration = accumulatedMs
+                if (!mediaId.isNullOrBlank() && !sourceId.isNullOrBlank() && duration > 0L) {
+                    runCatching {
+                        repository.recordListeningDuration(
+                            trackId = mediaId,
+                            sourceId = sourceId,
+                            playedAtEpochMs = segmentStartedAtEpochMs,
+                            listenedDurationMs = duration
+                        )
+                    }.onFailure { error ->
+                        android.util.Log.w("SonaraListening", "Could not save listening time.", error)
+                    }
+                }
+                accumulatedMs = 0L
+                segmentStartedAtEpochMs = System.currentTimeMillis()
+            }
+
+            try {
+                while (isActive) {
+                    delay(LISTENING_SAMPLE_INTERVAL_MS)
+                    val nowElapsed = SystemClock.elapsedRealtime()
+                    val delta = (nowElapsed - lastTickElapsedMs).coerceIn(0L, MAX_LISTENING_SAMPLE_DELTA_MS)
+                    lastTickElapsedMs = nowElapsed
+
+                    // Media3 player access is confined to the player application looper.
+                    // The database and duration aggregation remain on the IO dispatcher.
+                    val (mediaId, uri, isPlaying) = withContext(Dispatchers.Main.immediate) {
+                        val item = exoPlayer.currentMediaItem
+                        Triple(
+                            item?.mediaId?.takeIf(String::isNotBlank),
+                            item?.localConfiguration?.uri?.toString().orEmpty(),
+                            exoPlayer.isPlaying
+                        )
+                    }
+                    val sourceId = when {
+                        uri.startsWith("sonara://ytm/", ignoreCase = true) -> "youtube_music"
+                        uri.startsWith("content://", ignoreCase = true) ||
+                            uri.startsWith("file://", ignoreCase = true) -> "local"
+                        else -> null
+                    }
+
+                    if (!isPlaying || mediaId == null || sourceId == null) {
+                        flushSegment()
+                        trackedMediaId = null
+                        trackedSourceId = null
+                        continue
+                    }
+
+                    if (trackedMediaId != mediaId || trackedSourceId != sourceId) {
+                        flushSegment()
+                        trackedMediaId = mediaId
+                        trackedSourceId = sourceId
+                        segmentStartedAtEpochMs = (System.currentTimeMillis() - delta).coerceAtLeast(0L)
+                        accumulatedMs = delta
+                    } else {
+                        accumulatedMs += delta
+                    }
+
+                    if (accumulatedMs >= LISTENING_FLUSH_INTERVAL_MS) {
+                        flushSegment()
+                    }
+                }
+            } finally {
+                withContext(NonCancellable) { flushSegment() }
+            }
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        listeningJob?.cancel()
+        listeningJob = null
+        listeningScope.cancel()
         fadeRunnable?.let(fadeHandler::removeCallbacks)
         fadeRunnable = null
 
@@ -252,5 +358,8 @@ class SonaraPlaybackService : MediaSessionService() {
         const val TARGET_AUDIO_BUFFER_BYTES = 4 * 1024 * 1024
         const val TRACK_FADE_DURATION_MS = 650L
         const val FADE_FRAME_INTERVAL_MS = 16L
+        const val LISTENING_SAMPLE_INTERVAL_MS = 5_000L
+        const val MAX_LISTENING_SAMPLE_DELTA_MS = 7_500L
+        const val LISTENING_FLUSH_INTERVAL_MS = 10_000L
     }
 }

@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -64,6 +66,13 @@ import kotlin.math.roundToInt
 
 private enum class SettingsPage { MAIN, ABOUT }
 
+private enum class ListeningPeriod(val label: String) {
+    TODAY("Today"),
+    THIS_MONTH("This month"),
+    THIS_YEAR("This year"),
+    LIFETIME("Lifetime")
+}
+
 @Composable
 fun SettingsTab(
     viewModel: HomeViewModel,
@@ -73,6 +82,7 @@ fun SettingsTab(
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
+    val listeningStats by viewModel.listeningTimeStats.collectAsState()
     val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
@@ -135,17 +145,17 @@ fun SettingsTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        modifier = Modifier.size(62.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.22f)),
+                        modifier = Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
                             painter = painterResource(R.drawable.sonara_brandmark),
                             contentDescription = "Sonara",
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                     }
                     Column(
-                        modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text("MN Sonara", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -164,6 +174,12 @@ fun SettingsTab(
                     SonaraGlyph("chevron_right", Color.White, 22.dp)
                 }
             }
+            ListeningAnalyticsCard(
+                todayMs = listeningStats.todayMs,
+                monthMs = listeningStats.monthMs,
+                yearMs = listeningStats.yearMs,
+                lifetimeMs = listeningStats.lifetimeMs
+            )
         }
 
         when (page) {
@@ -277,6 +293,133 @@ fun SettingsTab(
             }
         }
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun ListeningAnalyticsCard(
+    todayMs: Long,
+    monthMs: Long,
+    yearMs: Long,
+    lifetimeMs: Long
+) {
+    var selectedPeriod by remember { mutableStateOf(ListeningPeriod.TODAY) }
+    var periodMenuExpanded by remember { mutableStateOf(false) }
+    val selectedDuration = when (selectedPeriod) {
+        ListeningPeriod.TODAY -> todayMs
+        ListeningPeriod.THIS_MONTH -> monthMs
+        ListeningPeriod.THIS_YEAR -> yearMs
+        ListeningPeriod.LIFETIME -> lifetimeMs
+    }
+    val colors = MaterialTheme.colorScheme
+
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "YOUR LISTENING",
+                        color = colors.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.35.sp
+                    )
+                    Text(
+                        "Time with Sonara",
+                        color = colors.onSurface,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                SonaraGlyph("waveform", colors.primary, 23.dp)
+            }
+            Box(modifier = Modifier.fillMaxWidth()) {
+                FilterChip(
+                    selected = true,
+                    onClick = { periodMenuExpanded = true },
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(selectedPeriod.label, maxLines = 1)
+                            Spacer(Modifier.width(5.dp))
+                            Text("▾", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                )
+                DropdownMenu(
+                    expanded = periodMenuExpanded,
+                    onDismissRequest = { periodMenuExpanded = false }
+                ) {
+                    ListeningPeriod.entries.forEach { period ->
+                        DropdownMenuItem(
+                            text = { Text(period.label) },
+                            onClick = {
+                                selectedPeriod = period
+                                periodMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.surfaceVariant.copy(alpha = 0.58f))
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    selectedPeriod.label.uppercase(),
+                    color = colors.onSurfaceVariant,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.15.sp
+                )
+                Text(
+                    formatListeningDuration(selectedDuration),
+                    color = colors.onSurface,
+                    fontSize = 28.sp,
+                    lineHeight = 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            Text(
+                "Includes local and online music played while Sonara is running.",
+                color = colors.onSurfaceVariant,
+                fontSize = 10.sp,
+                lineHeight = 14.sp
+            )
+        }
+    }
+}
+
+private fun formatListeningDuration(durationMs: Long): String {
+    val totalMinutes = ((durationMs.coerceAtLeast(0L) + 30_000L) / 60_000L)
+    val totalHours = totalMinutes / 60L
+    val totalDays = totalHours / 24L
+    return when {
+        totalDays >= 365L -> {
+            val years = totalDays / 365L
+            val months = (totalDays % 365L) * 12L / 365L
+            if (months > 0L) "$years yr $months mo" else "$years yr"
+        }
+        totalDays > 0L -> {
+            val remainingHours = totalHours % 24L
+            if (remainingHours > 0L) "$totalDays d $remainingHours h" else "$totalDays d"
+        }
+        totalHours > 0L -> {
+            val remainingMinutes = totalMinutes % 60L
+            if (remainingMinutes > 0L) "$totalHours h $remainingMinutes min" else "$totalHours h"
+        }
+        else -> "$totalMinutes min"
     }
 }
 

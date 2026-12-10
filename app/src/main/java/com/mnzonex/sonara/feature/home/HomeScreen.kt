@@ -1,12 +1,15 @@
-﻿package com.mnzonex.sonara.feature.home
+package com.mnzonex.sonara.feature.home
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -136,8 +139,22 @@ fun LibraryScreen(
     var playlistNameDraft by remember { mutableStateOf("") }
     var editingPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
     var renameDraft by remember { mutableStateOf("") }
+    var pendingLocalRename by remember { mutableStateOf<Track?>(null) }
+    var localRenameDraft by remember { mutableStateOf("") }
+    var renameApprovalTrack by remember { mutableStateOf<Track?>(null) }
+    var renameApprovalDraft by remember { mutableStateOf("") }
     var browseMenuExpanded by remember { mutableStateOf(false) }
     var pendingDownloadRemoval by remember { mutableStateOf<DownloadEntity?>(null) }
+
+    val localRenameApprovalLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val track = renameApprovalTrack
+        renameApprovalTrack = null
+        if (result.resultCode == Activity.RESULT_OK && track != null) {
+            viewModel.renameLocalTrack(track.id, renameApprovalDraft)
+        }
+    }
 
     val favoriteTracks by viewModel.favoriteTracks.collectAsState()
     val downloadedTracks by viewModel.downloadedTracks.collectAsState()
@@ -554,6 +571,10 @@ fun LibraryScreen(
                                     onRemoveDownload = {
                                         pendingDownloadRemoval = downloadRecords.firstOrNull { it.trackId == track.id }
                                     },
+                                    onRename = {
+                                        pendingLocalRename = track
+                                        localRenameDraft = track.title
+                                    },
                                     onOpen = {
                                         viewModel.play(track)
                                         onOpenNowPlaying()
@@ -604,6 +625,10 @@ fun LibraryScreen(
                                 playlists = playlists,
                                 onFavorite = { viewModel.toggleFavorite(track) },
                                 onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
+                                onRename = {
+                                    pendingLocalRename = track
+                                    localRenameDraft = track.title
+                                },
                                 onOpen = {
                                     selectedCollection = null
                                     viewModel.play(track)
@@ -660,6 +685,10 @@ fun LibraryScreen(
                                     onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
                                     onRemoveFromPlaylist = {
                                         viewModel.removeFromPlaylist(playlistId, track.id)
+                                    },
+                                    onRename = {
+                                        pendingLocalRename = track
+                                        localRenameDraft = track.title
                                     },
                                     onOpen = {
                                         selectedPlaylistId = null
@@ -737,6 +766,65 @@ fun LibraryScreen(
         )
     }
 
+    pendingLocalRename?.let { track ->
+        AlertDialog(
+            onDismissRequest = { pendingLocalRename = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Rename local song") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    OutlinedTextField(
+                        value = localRenameDraft,
+                        onValueChange = { localRenameDraft = it.take(120) },
+                        singleLine = true,
+                        label = { Text("Song name") }
+                    )
+                    Text(
+                        "Sonara will rename the song in your phone's music library. Android may ask you to approve the change.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = localRenameDraft.isNotBlank(),
+                    onClick = {
+                        val mediaUri = runCatching { Uri.parse(track.playbackUri) }.getOrNull()
+                        if (mediaUri == null) {
+                            pendingLocalRename = null
+                            viewModel.renameLocalTrack(track.id, localRenameDraft)
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            runCatching {
+                                val permissionRequest = MediaStore.createWriteRequest(
+                                    context.contentResolver,
+                                    listOf(mediaUri)
+                                )
+                                renameApprovalTrack = track
+                                renameApprovalDraft = localRenameDraft
+                                localRenameApprovalLauncher.launch(
+                                    IntentSenderRequest.Builder(permissionRequest.intentSender).build()
+                                )
+                                pendingLocalRename = null
+                            }.onFailure {
+                                pendingLocalRename = null
+                                viewModel.renameLocalTrack(track.id, localRenameDraft)
+                            }
+                        } else {
+                            pendingLocalRename = null
+                            viewModel.renameLocalTrack(track.id, localRenameDraft)
+                        }
+                    }
+                ) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingLocalRename = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     pendingDownloadRemoval?.let { entry ->
         AlertDialog(
             onDismissRequest = { pendingDownloadRemoval = null },
@@ -766,11 +854,13 @@ internal fun TrackRow(
     onRemoveFromPlaylist: () -> Unit = {},
     downloaded: Boolean = false,
     onRemoveDownload: () -> Unit = {},
+    onRename: () -> Unit = {},
     onOpen: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var actionsExpanded by remember(track.id, removeFromPlaylistId, downloaded) { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -873,6 +963,15 @@ internal fun TrackRow(
                             }
                         )
                     }
+                    if (track.isLocal) {
+                        DropdownMenuItem(
+                            text = { Text("Rename song") },
+                            onClick = {
+                                actionsExpanded = false
+                                onRename()
+                            }
+                        )
+                    }
                     if (playlists.isEmpty()) {
                         DropdownMenuItem(
                             text = { Text("Create a playlist first") },
@@ -940,7 +1039,7 @@ private fun DownloadProgressRow(entry: DownloadEntity, onRemove: () -> Unit) {
     val status = when (entry.state) {
         DownloadEntity.QUEUED -> "Waiting to download"
         DownloadEntity.FAILED -> "Download failed"
-        else -> if (entry.totalBytes > 0L) "Downloading · ${(fraction * 100).toInt()}%" else "Preparing download…"
+        else -> if (entry.totalBytes > 0L) "Downloading Â· ${(fraction * 100).toInt()}%" else "Preparing downloadâ€¦"
     }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1098,7 +1197,7 @@ private fun PlaylistRow(
                     }
                 }
             } else {
-                Text("♥", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                Text("â™¥", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 12.dp))
             }
         }
         Box(

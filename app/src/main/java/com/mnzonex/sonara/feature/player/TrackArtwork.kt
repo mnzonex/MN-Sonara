@@ -1,4 +1,4 @@
-﻿package com.mnzonex.sonara.feature.player
+package com.mnzonex.sonara.feature.player
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -50,9 +50,48 @@ private val localArtworkCache = object : LruCache<String, ImageBitmap>(16 * 1024
             .coerceAtLeast(1)
 }
 
+private val googleArtworkSizeSuffix = Regex("""=w\d+-h\d+.*$""")
+
+private fun artworkUrlForDisplay(url: String, maxDimension: Int?): String {
+    if (
+        maxDimension == null ||
+        (!url.contains("googleusercontent.com") && !url.contains("ggpht.com"))
+    ) return url
+
+    return url.replace(
+        googleArtworkSizeSuffix,
+        "=w${maxDimension}-h${maxDimension}-l90-rj"
+    )
+}
+
 /**
- * Artwork fallback is intentionally Sonara-neutral: never show the app launcher mark
- * as an album cover. A small vinyl-inspired motif keeps empty artwork elegant and crisp.
+ * Warm Coil's disk and memory caches for the next Home covers. Enqueued requests are decoded
+ * off the main thread by the app ImageLoader and share the same transformed URL as TrackArtwork.
+ */
+fun prefetchRemoteArtwork(
+    context: Context,
+    artworkUri: String?,
+    maxDimension: Int = 320
+) {
+    val url = artworkUri?.takeIf {
+        it.startsWith("https://", ignoreCase = true) ||
+            it.startsWith("http://", ignoreCase = true)
+    } ?: return
+    val request = ImageRequest.Builder(context)
+        .data(artworkUrlForDisplay(url, maxDimension))
+        .size(maxDimension)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .networkCachePolicy(CachePolicy.ENABLED)
+        .allowHardware(true)
+        .crossfade(false)
+        .build()
+    context.imageLoader.enqueue(request)
+}
+
+/**
+ * Sonara's signature artwork fallback: an aurora orb with a track-specific waveform.
+ * It stays visually distinct from the launcher icon and varies deterministically by title.
  */
 @Composable
 fun MusicArtworkPlaceholder(
@@ -62,6 +101,8 @@ fun MusicArtworkPlaceholder(
 ) {
     val colors = MaterialTheme.colorScheme
     val seed = description.hashCode()
+    // Keep the original Sonara aurora palette: every track gets its own colour family
+    // while sharing the same orb, orbit and waveform visual identity.
     val hue = (kotlin.math.abs(seed.toLong() % 360L)).toFloat()
     val accentA = Color.hsv(hue, 0.62f, 0.72f)
     val accentB = Color.hsv((hue + 48f) % 360f, 0.55f, 0.46f)
@@ -81,31 +122,81 @@ fun MusicArtworkPlaceholder(
             val short = size.minDimension
             val offsetX = ((seed ushr 5) and 0xff).toFloat() / 255f
             val offsetY = ((seed ushr 13) and 0xff).toFloat() / 255f
-            val center = Offset(size.width * (0.34f + offsetX * 0.32f), size.height * (0.30f + offsetY * 0.34f))
+            val center = Offset(
+                size.width * (0.38f + offsetX * 0.24f),
+                size.height * (0.30f + offsetY * 0.24f)
+            )
+            val orbRadius = short * 0.28f
+
             drawCircle(
-                color = Color.White.copy(alpha = 0.10f),
-                radius = short * 0.43f,
+                brush = Brush.radialGradient(
+                    listOf(accentA.copy(alpha = 0.34f), accentB.copy(alpha = 0.08f), Color.Transparent),
+                    center = center,
+                    radius = short * 0.52f
+                ),
+                radius = short * 0.52f,
+                center = center
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.16f),
+                radius = orbRadius * 1.30f,
                 center = center,
                 style = Stroke(width = short * 0.012f)
             )
             drawCircle(
-                color = accentA.copy(alpha = 0.38f),
-                radius = short * 0.32f,
+                color = accentA.copy(alpha = 0.52f),
+                radius = orbRadius,
                 center = center,
-                style = Stroke(width = short * 0.075f)
+                style = Stroke(width = short * 0.065f)
             )
             drawCircle(
-                color = Color.White.copy(alpha = 0.12f),
-                radius = short * 0.22f,
+                color = Color.White.copy(alpha = 0.20f),
+                radius = orbRadius * 0.64f,
                 center = center,
                 style = Stroke(width = short * 0.012f)
             )
-            drawRoundRect(
-                brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)),
-                topLeft = Offset(size.width * 0.05f, size.height * 0.70f),
-                size = Size(size.width * 0.90f, size.height * 0.24f),
-                cornerRadius = CornerRadius(short * 0.08f)
+
+            // Small orbit points and offset arcs give each fallback a unique Sonara identity.
+            val orbitRadius = short * 0.39f
+            for (index in 0 until 7) {
+                val angle = Math.toRadians((index * 360.0 / 7.0) + (seed and 0x1f))
+                val point = Offset(
+                    center.x + kotlin.math.cos(angle).toFloat() * orbitRadius,
+                    center.y + kotlin.math.sin(angle).toFloat() * orbitRadius
+                )
+                drawCircle(
+                    color = if (index % 2 == 0) Color.White.copy(alpha = 0.48f) else accentB.copy(alpha = 0.90f),
+                    radius = short * if (index % 2 == 0) 0.012f else 0.018f,
+                    center = point
+                )
+            }
+            drawArc(
+                color = Color.White.copy(alpha = 0.22f),
+                startAngle = 205f + (seed and 0x3f),
+                sweepAngle = 92f,
+                useCenter = false,
+                topLeft = Offset(center.x - short * 0.46f, center.y - short * 0.46f),
+                size = Size(short * 0.92f, short * 0.92f),
+                style = Stroke(width = short * 0.010f)
             )
+
+            // A compact waveform makes the artwork read as music, not a generic gradient tile.
+            val barCount = 9
+            val barWidth = short * 0.026f
+            val barGap = short * 0.020f
+            val groupWidth = barCount * barWidth + (barCount - 1) * barGap
+            val barTop = size.height * 0.72f
+            for (index in 0 until barCount) {
+                val variation = ((seed ushr (index * 2)) and 0x0f).toFloat() / 15f
+                val height = short * (0.075f + variation * 0.12f)
+                val left = (size.width - groupWidth) / 2f + index * (barWidth + barGap)
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.54f + variation * 0.34f),
+                    topLeft = Offset(left, barTop - height / 2f),
+                    size = Size(barWidth, height),
+                    cornerRadius = CornerRadius(barWidth / 2f)
+                )
+            }
         }
         androidx.compose.material3.Icon(
             painter = androidx.compose.ui.res.painterResource(com.mnzonex.sonara.R.drawable.ph_music_note),
@@ -123,16 +214,20 @@ fun TrackArtwork(
     modifier: Modifier = Modifier,
     description: String = "Album artwork",
     shape: Shape = MaterialTheme.shapes.medium,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    remoteMaxDimension: Int? = null
 ) {
     val context = LocalContext.current
     val isRemoteArtwork = artworkUri?.startsWith("https://", true) == true ||
         artworkUri?.startsWith("http://", true) == true
 
     if (isRemoteArtwork) {
-        val request = remember(context, artworkUri) {
+        val remoteRequestUrl = remember(artworkUri, remoteMaxDimension) {
+            artworkUri?.let { artworkUrlForDisplay(it, remoteMaxDimension) }
+        }
+        val request = remember(context, remoteRequestUrl) {
             ImageRequest.Builder(context)
-                .data(artworkUri)
+                .data(remoteRequestUrl)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .networkCachePolicy(CachePolicy.ENABLED)

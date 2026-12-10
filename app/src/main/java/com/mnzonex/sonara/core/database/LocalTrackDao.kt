@@ -12,6 +12,12 @@ abstract class LocalTrackDao {
     @Query("SELECT * FROM local_tracks ORDER BY title COLLATE NOCASE ASC")
     abstract fun observeAll(): Flow<List<LocalTrackEntity>>
 
+    @Query("SELECT COALESCE(SUM(listenedDurationMs), 0) FROM play_history WHERE playedAtEpochMs >= :startEpochMs AND playedAtEpochMs < :endEpochMs")
+    abstract suspend fun getListeningDuration(startEpochMs: Long, endEpochMs: Long): Long
+
+    @Insert
+    abstract suspend fun insertListeningDuration(entry: PlayHistoryEntity)
+
     @Query("SELECT * FROM local_tracks WHERE isFavorite = 1 ORDER BY title COLLATE NOCASE ASC")
     abstract fun observeFavorites(): Flow<List<LocalTrackEntity>>
 
@@ -132,6 +138,16 @@ abstract class LocalTrackDao {
         WHERE playlistId = :playlistId AND mediaStoreId = :trackId
     """)
     abstract suspend fun deletePlaylistTrack(playlistId: String, trackId: String)
+
+    @Query("UPDATE playlist_tracks SET position = :position WHERE playlistId = :playlistId AND mediaStoreId = :trackId")
+    abstract suspend fun updatePlaylistTrackPosition(playlistId: String, trackId: String, position: Int)
+
+    @Transaction
+    open suspend fun reorderPlaylistTracks(playlistId: String, orderedTrackIds: List<String>) {
+        orderedTrackIds.forEachIndexed { position, trackId ->
+            updatePlaylistTrackPosition(playlistId, trackId, position)
+        }
+    }
 
     @Query("""
         UPDATE playlists

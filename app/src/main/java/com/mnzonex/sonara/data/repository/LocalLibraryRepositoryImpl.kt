@@ -5,12 +5,16 @@ import com.mnzonex.sonara.core.database.OnlinePlayHistoryEntity
 import com.mnzonex.sonara.core.database.PlaylistEntity
 import com.mnzonex.sonara.core.database.SavedTrackEntity
 import com.mnzonex.sonara.data.mapper.toDomain
+import com.mnzonex.sonara.domain.model.ListeningTimeStats
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.domain.repository.LocalLibraryRepository
+import java.util.Calendar
 import java.util.UUID
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
 class LocalLibraryRepositoryImpl(
@@ -82,6 +86,42 @@ class LocalLibraryRepositoryImpl(
     override fun observePlaylistTracks(playlistId: String): Flow<List<Track>> =
         dao.observePlaylistTracks(playlistId).map { rows -> rows.map { it.toDomain() } }
 
+    override fun observeListeningTimeStats(): Flow<ListeningTimeStats> = flow {
+        // Recalculate both the time-window boundaries and upper timestamp as time advances.
+        // A fixed upper bound captured when Sonara first opens would ignore every later play.
+        while (true) {
+            val now = clock()
+            val calendar = Calendar.getInstance().apply { timeInMillis = now }
+            val dayStart = (calendar.clone() as Calendar).apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val monthStart = (calendar.clone() as Calendar).apply {
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val yearStart = (calendar.clone() as Calendar).apply {
+                set(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+
+            val today = dao.getListeningDuration(dayStart, now + 1L)
+            val month = dao.getListeningDuration(monthStart, now + 1L)
+            val year = dao.getListeningDuration(yearStart, now + 1L)
+            val lifetime = dao.getListeningDuration(0L, now + 1L)
+            emit(ListeningTimeStats(today, month, year, lifetime))
+            delay(LISTENING_STATS_REFRESH_MS)
+        }
+    }
+
     override suspend fun setFavorite(trackId: String, favorite: Boolean) {
         dao.updateFavorite(trackId, favorite)
     }
@@ -142,6 +182,29 @@ class LocalLibraryRepositoryImpl(
         )
     }
 
+    override suspend fun recordListeningDuration(
+        trackId: String,
+        sourceId: String,
+        playedAtEpochMs: Long,
+        listenedDurationMs: Long
+    ) {
+        val duration = listenedDurationMs.coerceIn(0L, MAX_LISTENING_SEGMENT_MS)
+        if (trackId.isBlank() || duration <= 0L) return
+        dao.insertListeningDuration(
+            com.mnzonex.sonara.core.database.PlayHistoryEntity(
+                trackId = trackId,
+                sourceId = sourceId,
+                playedAtEpochMs = playedAtEpochMs,
+                listenedDurationMs = duration
+            )
+        )
+    }
+
+    private companion object {
+        const val MAX_LISTENING_SEGMENT_MS = 60_000L
+        const val LISTENING_STATS_REFRESH_MS = 15_000L
+    }
+
     override suspend fun createPlaylist(name: String): String {
         val cleanName = name.trim()
         require(cleanName.isNotEmpty()) { "Playlist name cannot be blank." }
@@ -195,6 +258,11 @@ class LocalLibraryRepositoryImpl(
 
     override suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         dao.deletePlaylistTrack(playlistId, trackId)
+    }
+
+    override suspend fun reorderPlaylistTracks(playlistId: String, orderedTrackIds: List<String>) {
+        val normalized = orderedTrackIds.distinct()
+        if (normalized.size > 1) dao.reorderPlaylistTracks(playlistId, normalized)
     }
 }
 

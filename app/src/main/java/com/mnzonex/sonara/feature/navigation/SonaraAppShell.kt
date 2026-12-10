@@ -1,6 +1,9 @@
 ﻿package com.mnzonex.sonara.feature.navigation
 
 import android.Manifest
+import android.app.Activity
+import android.os.SystemClock
+import android.widget.Toast
 import android.content.pm.PackageManager
 import android.os.Build
 import java.net.SocketTimeoutException
@@ -15,6 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -52,6 +56,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -93,6 +98,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 
 private enum class SonaraTab(
     val label: String,
@@ -117,7 +123,53 @@ fun SonaraAppShell(
     var youtubeExplorerOpen by remember { mutableStateOf(false) }
     var explorerInitialQuery by remember { mutableStateOf("") }
     var explorerInitialItem by remember { mutableStateOf<MusicItem?>(null) }
+    var selectedCategory by remember { mutableStateOf<Category?>(null) }
+    val tabBackStack = remember {
+        mutableStateListOf<Pair<SonaraTab, Category?>>(SonaraTab.HOME to null)
+    }
+    var lastRootBackPressedAt by remember { mutableStateOf(0L) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as? Activity
     val tabStateHolder = rememberSaveableStateHolder()
+
+    fun openTab(tab: SonaraTab) {
+        if (selectedTab != tab || selectedCategory != null) {
+            tabBackStack.add(selectedTab to selectedCategory)
+            selectedTab = tab
+        }
+        selectedCategory = null
+        youtubeExplorerOpen = false
+        lastRootBackPressedAt = 0L
+    }
+
+    BackHandler(enabled = !nowPlayingOpen && !youtubeExplorerOpen) {
+        when {
+            selectedCategory != null -> selectedCategory = null
+            tabBackStack.size > 1 -> {
+                val previous = tabBackStack.removeAt(tabBackStack.lastIndex)
+                selectedTab = previous.first
+                selectedCategory = previous.second
+                lastRootBackPressedAt = 0L
+            }
+            else -> {
+                val now = SystemClock.elapsedRealtime()
+                if (lastRootBackPressedAt != 0L && now - lastRootBackPressedAt <= 2_000L) {
+                    activity?.finish()
+                } else {
+                    lastRootBackPressedAt = now
+                    Toast.makeText(context, "Back again to exit", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(lastRootBackPressedAt) {
+        val pressedAt = lastRootBackPressedAt
+        if (pressedAt != 0L) {
+            delay(2_000L)
+            if (lastRootBackPressedAt == pressedAt) lastRootBackPressedAt = 0L
+        }
+    }
     val playlists by viewModel.playlists.collectAsState()
     val favoriteTracks by viewModel.favoriteTracks.collectAsState()
     val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsState()
@@ -132,7 +184,6 @@ fun SonaraAppShell(
     var refreshHome by remember { mutableIntStateOf(0) }
     var explorePage by remember { mutableStateOf<ExplorePage?>(null) }
     var personalRelatedShelf by remember { mutableStateOf<Shelf?>(null) }
-    var selectedCategory by remember { mutableStateOf<Category?>(null) }
     var categoryShelves by remember { mutableStateOf<List<Shelf>>(emptyList()) }
     var categoryLoading by remember { mutableStateOf(false) }
     var categoryError by remember { mutableStateOf<String?>(null) }
@@ -155,39 +206,130 @@ fun SonaraAppShell(
         }
     }
 
+    val dominantListeningGenre = remember(mostPlayedTracks) {
+        val weightedGenres = mostPlayedTracks.mapNotNull { track ->
+            track.genre
+                ?.substringBefore(';')
+                ?.substringBefore(',')
+                ?.trim()
+                ?.takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+                ?.let { genre -> genre to track.playCount.coerceAtLeast(1) }
+        }
+        weightedGenres
+            .groupBy { (genre, _) -> genre.lowercase() }
+            .maxByOrNull { (_, entries) -> entries.sumOf { it.second } }
+            ?.value
+            ?.firstOrNull()
+            ?.first
+            ?.replaceFirstChar { it.uppercase() }
+    }
     val topOnlineTrack = remember(mostPlayedTracks) {
         mostPlayedTracks.firstOrNull { !it.isLocal && it.sourceId == YouTubeMusicCatalogProvider.PROVIDER_ID }
     }
-    LaunchedEffect(topOnlineTrack?.id, youtubeMusicProvider) {
-        val videoId = topOnlineTrack?.playbackUri?.substringAfterLast('/')?.takeIf(String::isNotBlank)
-        if (videoId == null) {
-            personalRelatedShelf = null
-            return@LaunchedEffect
-        }
+    val mostPlayedArtist = remember(mostPlayedTracks) {
+        mostPlayedTracks.firstOrNull {
+            it.artist.isNotBlank() && !it.artist.equals("Unknown artist", ignoreCase = true)
+        }?.artist?.substringBefore(',')?.trim()
+    }
+    LaunchedEffect(dominantListeningGenre, topOnlineTrack?.id, mostPlayedArtist, youtubeMusicProvider) {
         personalRelatedShelf = null
+        if (mostPlayedTracks.isEmpty()) return@LaunchedEffect
+
         try {
-            val next = youtubeMusicProvider.next(videoId)
-            val relatedId = next.relatedBrowseId
-            val relatedSongs = if (relatedId != null) {
-                youtubeMusicProvider.related(relatedId)
-                    .flatMap { it.items }
-                    .filterIsInstance<Song>()
-            } else emptyList()
-            val songs = (relatedSongs + next.songs)
-                .filterNot { it.id == videoId }
+            val alreadyHeardVideoIds = mostPlayedTracks
+                .asSequence()
+                .filterNot { it.isLocal }
+                .mapNotNull { it.playbackUri?.substringAfterLast('/')?.takeIf(String::isNotBlank) }
+                .toSet()
+            val alreadyHeardTitles = mostPlayedTracks
+                .mapTo(mutableSetOf()) { it.title.trim().lowercase() }
+
+            fun freshRecommendations(candidates: List<Song>): List<Song> = candidates
+                .filterNot { it.id in alreadyHeardVideoIds || it.title.trim().lowercase() in alreadyHeardTitles }
                 .distinctBy { it.id }
                 .take(12)
-            if (songs.isNotEmpty()) {
+
+            var recommendationTitle: String? = null
+            var recommendationSubtitle = "Picked from your listening history"
+            var recommendationSongs = emptyList<Song>()
+
+            // Prefer the genre with the highest total play count. This also works when
+            // the most-played tracks are local files without a YouTube Music video ID.
+            val genre = dominantListeningGenre
+            if (!genre.isNullOrBlank()) {
+                val page = withTimeoutOrNull(12_000L) {
+                    youtubeMusicProvider.searchPage(
+                        "$genre music",
+                        com.mnzonex.sonara.source.youtube.model.SearchFilter.Songs
+                    )
+                }
+                val candidates = page?.let { search ->
+                    buildList {
+                        (search.top as? Song)?.let(::add)
+                        search.shelves.forEach { shelf -> shelf.items.filterIsInstanceTo(this) }
+                    }
+                }.orEmpty()
+                recommendationSongs = freshRecommendations(candidates)
+                if (recommendationSongs.isNotEmpty()) {
+                    recommendationTitle = "More $genre for you"
+                    recommendationSubtitle = "Similar sounds based on what you play most"
+                }
+            }
+
+            // If genre tags are missing, use YouTube Music's radio/related results for
+            // the most-played online song, then fall back to the artist in local history.
+            if (recommendationSongs.isEmpty() && topOnlineTrack != null) {
+                val videoId = topOnlineTrack.playbackUri
+                    ?.substringAfterLast('/')
+                    ?.takeIf(String::isNotBlank)
+                if (videoId != null) {
+                    val next = withTimeoutOrNull(12_000L) { youtubeMusicProvider.next(videoId) }
+                    val relatedId = next?.relatedBrowseId
+                    val relatedSongs = if (relatedId != null) {
+                        withTimeoutOrNull(12_000L) {
+                            youtubeMusicProvider.related(relatedId)
+                                .flatMap { it.items }
+                                .filterIsInstance<Song>()
+                        }.orEmpty()
+                    } else emptyList()
+                    recommendationSongs = freshRecommendations(relatedSongs + next?.songs.orEmpty())
+                    if (recommendationSongs.isNotEmpty()) {
+                        recommendationTitle = "Because you listen to " + topOnlineTrack.artist
+                    }
+                }
+            }
+
+            if (recommendationSongs.isEmpty() && !mostPlayedArtist.isNullOrBlank()) {
+                val page = withTimeoutOrNull(12_000L) {
+                    youtubeMusicProvider.searchPage(
+                        "$mostPlayedArtist songs",
+                        com.mnzonex.sonara.source.youtube.model.SearchFilter.Songs
+                    )
+                }
+                val candidates = page?.let { search ->
+                    buildList {
+                        (search.top as? Song)?.let(::add)
+                        search.shelves.forEach { shelf -> shelf.items.filterIsInstanceTo(this) }
+                    }
+                }.orEmpty()
+                recommendationSongs = freshRecommendations(candidates)
+                if (recommendationSongs.isNotEmpty()) {
+                    recommendationTitle = "More from " + mostPlayedArtist
+                    recommendationSubtitle = "Based on your most-played artists"
+                }
+            }
+
+            if (recommendationSongs.isNotEmpty() && recommendationTitle != null) {
                 personalRelatedShelf = Shelf(
-                    "Because you listen to ${topOnlineTrack.artist}",
-                    songs,
-                    "Picked from your listening history"
+                    recommendationTitle,
+                    recommendationSongs,
+                    recommendationSubtitle
                 )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Listening-history items remain visible when online recommendations are unavailable.
+            // The most-played shelf remains available when online recommendations are unavailable.
         }
     }
 
@@ -322,7 +464,6 @@ fun SonaraAppShell(
     // Audio permission and MediaStore observation live at app level, not inside Library.
     // This keeps the local library updating while the user is on Home, Playlists or Settings.
     val lifecycleOwner = LocalLifecycleOwner.current
-    val context = androidx.compose.ui.platform.LocalContext.current
     val audioPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
@@ -333,6 +474,10 @@ fun SonaraAppShell(
     var requestAttemptedThisForeground by remember { mutableStateOf(false) }
     var foregroundAccessHandled by remember { mutableStateOf(false) }
     var permissionRequestInFlight by remember { mutableStateOf(false) }
+    val initialPermissionPromptHandled = remember(context) {
+        context.getSharedPreferences("sonara_onboarding", android.content.Context.MODE_PRIVATE)
+            .getBoolean("permissions_prompted", false)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -359,7 +504,11 @@ fun SonaraAppShell(
                             foregroundAccessHandled = true
                             viewModel.onAppForegroundedWithAudioAccess()
                         }
-                    } else if (!requestAttemptedThisForeground && !permissionRequestInFlight) {
+                    } else if (
+                        !initialPermissionPromptHandled &&
+                        !requestAttemptedThisForeground &&
+                        !permissionRequestInFlight
+                    ) {
                         requestAttemptedThisForeground = true
                         permissionRequestInFlight = true
                         viewModel.onAudioAccessDenied()
@@ -419,10 +568,7 @@ fun SonaraAppShell(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            selectedTab = tab
-                                            youtubeExplorerOpen = false
-                                        }
+                                        .clickable { openTab(tab) }
                                         .padding(vertical = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)
@@ -519,17 +665,29 @@ fun SonaraAppShell(
                                     youtubeExplorerOpen = true
                                 },
                                 onOpenItem = { item ->
-                                    val localSong = item as? Song
-                                    if (localSong?.isLocalFile == true) {
-                                        val localId = localSong.id.removePrefix(Song.LOCAL_PREFIX)
-                                        viewModel.uiState.value.tracks.firstOrNull { it.id == localId }?.let { track ->
-                                            viewModel.play(track)
-                                            nowPlayingOpen = true
+                                    when (item) {
+                                        is Song -> {
+                                            if (item.isLocalFile) {
+                                                val localId = item.id.removePrefix(Song.LOCAL_PREFIX)
+                                                viewModel.uiState.value.tracks.firstOrNull { it.id == localId }?.let { track ->
+                                                    viewModel.play(track)
+                                                    nowPlayingOpen = true
+                                                }
+                                            } else {
+                                                // Song cards should start playback directly; only albums,
+                                                // artists and playlists open catalogue detail pages.
+                                                viewModel.playExternalQueue(
+                                                    youtubeMusicProvider.toTracks(listOf(item)),
+                                                    0
+                                                )
+                                                nowPlayingOpen = true
+                                            }
                                         }
-                                    } else {
-                                        explorerInitialQuery = ""
-                                        explorerInitialItem = item
-                                        youtubeExplorerOpen = true
+                                        else -> {
+                                            explorerInitialQuery = ""
+                                            explorerInitialItem = item
+                                            youtubeExplorerOpen = true
+                                        }
                                     }
                                 },
                                 onOpenCategory = { selectedCategory = it },
@@ -547,7 +705,7 @@ fun SonaraAppShell(
                             SonaraTab.PLAYLISTS -> PlaylistsTab(
                                 viewModel = viewModel,
                                 onOpenNowPlaying = { nowPlayingOpen = true },
-                                onGoToLibrary = { selectedTab = SonaraTab.LIBRARY }
+                                onGoToLibrary = { openTab(SonaraTab.LIBRARY) }
                             )
 
                             SonaraTab.SETTINGS -> SettingsTab(

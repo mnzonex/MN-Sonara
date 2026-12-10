@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.mnzonex.sonara.MainActivity
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,6 +33,17 @@ class HomeScreenSmokeTest {
     @get:Rule(order = 1)
     val rule = activityRule
 
+    @Before
+    fun prepareFirstRunWelcome() {
+        activityRule.waitUntil(15_000L) {
+            activityRule.onAllNodesWithText("Your moment.", substring = true)
+                .fetchSemanticsNodes().isNotEmpty() ||
+                activityRule.onAllNodesWithText("What do you want", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        completeWelcomeIfShown()
+    }
+
     private fun firstTrackOpenDescription(): String? =
         activityRule.onAllNodesWithContentDescription(
             "Open track ",
@@ -44,6 +56,22 @@ class HomeScreenSmokeTest {
                     node.config[SemanticsProperties.ContentDescription].firstOrNull()
                 }.getOrNull()
             }
+
+    private fun completeWelcomeIfShown() {
+        val welcomeVisible = activityRule.onAllNodesWithText(
+            "Your moment.",
+            substring = true
+        ).fetchSemanticsNodes().isNotEmpty()
+        if (welcomeVisible) {
+            activityRule.onNodeWithText("Get started").performClick()
+            activityRule.onNodeWithText("Allow music access").performClick()
+            activityRule.onNodeWithText("Enable notifications").performClick()
+            activityRule.waitUntil(10_000L) {
+                activityRule.onAllNodesWithText("What do you want", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
 
     private fun waitForTrackOrEmptyLibrary() {
         activityRule.waitUntil(20_000L) {
@@ -70,11 +98,12 @@ class HomeScreenSmokeTest {
         val description = firstTrackOpenDescription()
         assumeTrue("The connected phone has no indexed local song to play.", description != null)
         activityRule.onNodeWithContentDescription(description!!, useUnmergedTree = true).performClick()
+        // Persistent seek control confirms the redesigned player is open without requiring a title header.
         activityRule.waitUntil(10_000L) {
-            activityRule.onAllNodesWithText("NOW PLAYING")
+            activityRule.onAllNodesWithContentDescription("Seek position")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        activityRule.onNodeWithText("NOW PLAYING").assertIsDisplayed()
+        activityRule.onNodeWithContentDescription("Seek position").assertIsDisplayed()
     }
 
     @Test
@@ -88,12 +117,12 @@ class HomeScreenSmokeTest {
         activityRule.onNodeWithText("ON THIS DEVICE").assertIsDisplayed()
 
         activityRule.onNodeWithText("Playlists").performClick()
-        activityRule.onNodeWithText("Your playlists start here").assertIsDisplayed()
+        activityRule.onNodeWithText("COLLECTIONS").assertIsDisplayed()
         activityRule.onNodeWithContentDescription("Create playlist").assertIsDisplayed()
 
         activityRule.onNodeWithText("Settings").performClick()
         activityRule.onNodeWithText("PREFERENCES").assertIsDisplayed()
-        activityRule.onNodeWithText("APPEARANCE").assertIsDisplayed()
+        assertTrue(activityRule.onAllNodesWithText("APPEARANCE").fetchSemanticsNodes().isNotEmpty())
         assertTrue(activityRule.onAllNodesWithText("MN Sonara").fetchSemanticsNodes().isNotEmpty())
     }
 

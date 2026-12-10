@@ -7,6 +7,7 @@ import com.mnzonex.sonara.core.player.PlaybackSnapshot
 import com.mnzonex.sonara.core.player.TrackPlaybackState
 import com.mnzonex.sonara.core.database.DownloadEntity
 import com.mnzonex.sonara.data.download.TrackDownloads
+import com.mnzonex.sonara.domain.model.ListeningTimeStats
 import com.mnzonex.sonara.domain.model.MusicPlaylist
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.domain.repository.LocalLibraryRepository
@@ -103,6 +104,14 @@ class HomeViewModel(
         ?.observeMostPlayed()
         ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
         ?: emptyTracks
+    val listeningTimeStats: StateFlow<ListeningTimeStats> = localLibraryRepository
+        ?.observeListeningTimeStats()
+        ?.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            ListeningTimeStats()
+        )
+        ?: MutableStateFlow(ListeningTimeStats())
     val playlists: StateFlow<List<MusicPlaylist>> = combine(
         localLibraryRepository?.observePlaylists() ?: flowOf(emptyList()),
         favoriteTracks
@@ -412,6 +421,19 @@ class HomeViewModel(
         }
     }
 
+    fun renameLocalTrack(trackId: String, newTitle: String) {
+        if (trackId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { localMusicRepository.renameTrack(trackId, newTitle) }
+                .onSuccess { refreshLocalLibrary() }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(message = error.message ?: "This song could not be renamed.")
+                    }
+                }
+        }
+    }
+
     fun play(track: Track) {
         resetAutoQueueContinuation()
         if (
@@ -615,6 +637,19 @@ class HomeViewModel(
                 .onFailure {
                     _uiState.update { state ->
                         state.copy(message = it.message ?: "The song could not be added to this playlist.")
+                    }
+                }
+        }
+    }
+
+    fun reorderPlaylistTracks(playlistId: String, orderedTrackIds: List<String>): Job? {
+        if (playlistId == LIKED_SONGS_PLAYLIST_ID || orderedTrackIds.size < 2) return null
+        val repository = localLibraryRepository ?: return null
+        return viewModelScope.launch {
+            runCatching { repository.reorderPlaylistTracks(playlistId, orderedTrackIds.distinct()) }
+                .onFailure { error ->
+                    _uiState.update { state ->
+                        state.copy(message = error.message ?: "The playlist order could not be saved.")
                     }
                 }
         }

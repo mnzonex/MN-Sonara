@@ -1,9 +1,10 @@
-﻿package com.mnzonex.sonara.feature.playlists
+package com.mnzonex.sonara.feature.playlists
 
 import com.mnzonex.sonara.R
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -34,13 +35,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,10 +64,14 @@ import com.mnzonex.sonara.core.designsystem.theme.GradientCircleButton
 import com.mnzonex.sonara.core.designsystem.theme.SonaraGlyph
 import com.mnzonex.sonara.core.designsystem.theme.SonaraSearchField
 import com.mnzonex.sonara.domain.model.MusicPlaylist
+import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.feature.home.HomeViewModel
 import com.mnzonex.sonara.feature.home.TrackRow
 import com.mnzonex.sonara.feature.player.TrackArtwork
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
 
 @Composable
 fun PlaylistsTab(
@@ -70,7 +81,7 @@ fun PlaylistsTab(
 ) {
     val playlists by viewModel.playlists.collectAsState()
     var query by remember { mutableStateOf("") }
-    var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+    var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var nameDraft by remember { mutableStateOf("") }
     var editingPlaylist by remember { mutableStateOf<MusicPlaylist?>(null) }
@@ -81,6 +92,21 @@ fun PlaylistsTab(
         selectedPlaylistId?.let(viewModel::observePlaylistTracks) ?: flowOf(emptyList())
     }
     val selectedTracks by tracksFlow.collectAsState(initial = emptyList())
+    var orderedTracks by remember(selectedPlaylistId) { mutableStateOf(emptyList<Track>()) }
+    var draggingTrackId by remember(selectedPlaylistId) { mutableStateOf<String?>(null) }
+    var savingOrder by remember(selectedPlaylistId) { mutableStateOf(false) }
+    val latestOrderedTracks = rememberUpdatedState(orderedTracks)
+    val coroutineScope = rememberCoroutineScope()
+    val reorderStepPx = with(LocalDensity.current) { 68.dp.toPx() }
+
+    LaunchedEffect(selectedPlaylistId, selectedTracks, draggingTrackId, savingOrder) {
+        if (draggingTrackId == null && !savingOrder) orderedTracks = selectedTracks
+    }
+
+    BackHandler(enabled = selectedPlaylistId != null) {
+        selectedPlaylistId = null
+    }
+
     val visiblePlaylists = remember(playlists, query) {
         playlists.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
     }
@@ -219,7 +245,7 @@ fun PlaylistsTab(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
-                            selectedTracks.firstOrNull()?.let { first ->
+                            orderedTracks.firstOrNull()?.let { first ->
                                 TrackArtwork(
                                     artworkUri = first.artworkUri,
                                     sourceUri = first.playbackUri,
@@ -239,14 +265,14 @@ fun PlaylistsTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "${selectedTracks.size} songs",
+                                "${orderedTracks.size} songs",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
                             )
                             if (selectedTracks.isNotEmpty()) {
                                 Surface(
                                     onClick = {
-                                        viewModel.play(selectedTracks.first())
+                                        viewModel.play(orderedTracks.first())
                                         onOpenNowPlaying()
                                     },
                                     modifier = Modifier.size(48.dp),
@@ -266,23 +292,96 @@ fun PlaylistsTab(
                             }
                         }
                     }
-                    items(selectedTracks, key = { it.id }) { track ->
-                        TrackRow(
-                            track = track,
-                            playlists = playlists,
-                            removeFromPlaylistId = selectedPlaylistId,
-                            onFavorite = { viewModel.toggleFavorite(track) },
-                            onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
-                            onRemoveFromPlaylist = {
-                                selectedPlaylistId?.let { id ->
-                                    viewModel.removeFromPlaylist(id, track.id)
+                    items(orderedTracks, key = { it.id }) { track ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TrackRow(
+                                modifier = Modifier.weight(1f),
+                                track = track,
+                                playlists = playlists,
+                                removeFromPlaylistId = selectedPlaylistId,
+                                onFavorite = { viewModel.toggleFavorite(track) },
+                                onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
+                                onRemoveFromPlaylist = {
+                                    selectedPlaylistId?.let { id ->
+                                        viewModel.removeFromPlaylist(id, track.id)
+                                    }
+                                },
+                                onOpen = {
+                                    viewModel.play(track)
+                                    onOpenNowPlaying()
                                 }
-                            },
-                            onOpen = {
-                                viewModel.play(track)
-                                onOpenNowPlaying()
-                            },
-                        )
+                            )
+                            if (selectedPlaylistId != HomeViewModel.LIKED_SONGS_PLAYLIST_ID) {
+                                IconButton(
+                                    onClick = {},
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .semantics { contentDescription = "Reorder ${track.title}" }
+                                        .pointerInput(track.id, reorderStepPx) {
+                                            var dragDistance = 0f
+                                            var dragOrder = emptyList<Track>()
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    dragDistance = 0f
+                                                    dragOrder = latestOrderedTracks.value
+                                                    draggingTrackId = track.id
+                                                },
+                                                onDragEnd = {
+                                                    val playlistId = selectedPlaylistId
+                                                    val changedOrder = dragOrder.map { it.id }
+                                                    draggingTrackId = null
+                                                    if (playlistId != null && changedOrder.size > 1) {
+                                                        savingOrder = true
+                                                        coroutineScope.launch {
+                                                            viewModel.reorderPlaylistTracks(playlistId, changedOrder)?.join()
+                                                            val persisted = viewModel.observePlaylistTracks(playlistId).first()
+                                                            orderedTracks = persisted
+                                                            savingOrder = false
+                                                        }
+                                                    }
+                                                },
+                                                onDragCancel = {
+                                                    draggingTrackId = null
+                                                    dragOrder = latestOrderedTracks.value
+                                                    orderedTracks = dragOrder
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    if (dragOrder.isEmpty()) return@detectDragGestures
+                                                    dragDistance += dragAmount.y
+                                                    while (dragDistance >= reorderStepPx) {
+                                                        val from = dragOrder.indexOfFirst { it.id == track.id }
+                                                        if (from >= 0 && from < dragOrder.lastIndex) {
+                                                            dragOrder = dragOrder.toMutableList().apply {
+                                                                add(from + 1, removeAt(from))
+                                                            }
+                                                            orderedTracks = dragOrder
+                                                        }
+                                                        dragDistance -= reorderStepPx
+                                                    }
+                                                    while (dragDistance <= -reorderStepPx) {
+                                                        val from = dragOrder.indexOfFirst { it.id == track.id }
+                                                        if (from > 0) {
+                                                            dragOrder = dragOrder.toMutableList().apply {
+                                                                add(from - 1, removeAt(from))
+                                                            }
+                                                            orderedTracks = dragOrder
+                                                        }
+                                                        dragDistance += reorderStepPx
+                                                    }
+                                                }
+                                            )
+                                        }
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_drag_handle),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -309,9 +408,9 @@ fun PlaylistsTab(
                 TextButton(
                     enabled = nameDraft.isNotBlank(),
                     onClick = {
-                        viewModel.createPlaylist(nameDraft) { id ->
+                        viewModel.createPlaylist(nameDraft) {
                             showCreateDialog = false
-                            selectedPlaylistId = id
+                            nameDraft = ""
                         }
                     }
                 ) { Text("Create") }
@@ -521,7 +620,7 @@ private fun PlaylistLine(
                     }
                 }
             } else {
-                Text("♥", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                Text("ÃƒÂ¢Ã¢â€žÂ¢Ã‚Â¥", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 12.dp))
             }
         }
         androidx.compose.foundation.layout.Box(

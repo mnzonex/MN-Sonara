@@ -533,6 +533,7 @@ class HomeViewModelTest {
         override suspend fun deletePlaylist(playlistId: String) = Unit
         override suspend fun addTrackToPlaylist(playlistId: String, track: Track) = Unit
         override suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) = Unit
+        override suspend fun reorderPlaylistTracks(playlistId: String, orderedTrackIds: List<String>) = Unit
     }
 
     private class FakePlaybackController : PlaybackController {

@@ -1,4 +1,4 @@
-﻿package com.mnzonex.sonara.feature.player
+package com.mnzonex.sonara.feature.player
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -22,8 +23,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,6 +58,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -343,19 +348,91 @@ fun NowPlayingScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            // Allow a downward gesture from the artwork's central area to minimize the
+            // player. Interactive controls still get first chance to consume their drags.
+            .pointerInput(onDismiss, panelExpanded, minimizeDragThresholdPx) {
+                var startsInArtwork = false
+                var verticalDrag = 0f
+                detectDragGestures(
+                    onDragStart = { position ->
+                        startsInArtwork = !panelExpanded &&
+                            position.y in (size.height * 0.18f)..(size.height * 0.72f)
+                        verticalDrag = 0f
+                    },
+                    onDrag = { change, dragAmount ->
+                        if (
+                            startsInArtwork &&
+                            dragAmount.y > 0f &&
+                            kotlin.math.abs(dragAmount.y) > kotlin.math.abs(dragAmount.x)
+                        ) {
+                            verticalDrag += dragAmount.y
+                            change.consume()
+                        }
+                    },
+                    onDragEnd = {
+                        if (startsInArtwork && verticalDrag >= minimizeDragThresholdPx) {
+                            onDismiss()
+                        }
+                        startsInArtwork = false
+                        verticalDrag = 0f
+                    },
+                    onDragCancel = {
+                        startsInArtwork = false
+                        verticalDrag = 0f
+                    }
+                )
+            }
+            // Keep the full-screen player in the pointer hit-test chain. The no-op
+            // parent click consumes blank-area taps instead of leaking them to the feed.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+    ) {
             AuroraBackdrop()
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        listOf(
-                            artworkAccent.copy(alpha = 0.34f),
-                            artworkAccent.copy(alpha = 0.12f),
-                            MaterialTheme.colorScheme.background.copy(alpha = 0.98f)
+            if (!panelExpanded) {
+                TrackArtwork(
+                    artworkUri = playback.artworkUri,
+                    sourceUri = playback.sourceUri,
+                    description = "Artwork for ${playback.title ?: "this song"}",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.70f)
+                        .align(Alignment.TopCenter),
+                    shape = RoundedCornerShape(0.dp),
+                    contentScale = ContentScale.Crop
+                )
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color(0xFF0D0915).copy(alpha = 0.12f),
+                                0.28f to Color(0xFF130D1D).copy(alpha = 0.20f),
+                                0.43f to Color(0xFF1B1226).copy(alpha = 0.50f),
+                                0.57f to MaterialTheme.colorScheme.background.copy(alpha = 0.90f),
+                                0.70f to MaterialTheme.colorScheme.background,
+                                1.00f to MaterialTheme.colorScheme.background
+                            )
                         )
                     )
                 )
-            )
+            } else {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            listOf(
+                                artworkAccent.copy(alpha = 0.34f),
+                                artworkAccent.copy(alpha = 0.12f),
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.98f)
+                            )
+                        )
+                    )
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -368,7 +445,7 @@ fun NowPlayingScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(24.dp)
-                        .pointerInput(onDismiss, minimizeDragThresholdPx) {
+                        .pointerInput(onDismiss, panelExpanded, minimizeDragThresholdPx) {
                             var verticalDrag = 0f
                             detectDragGestures(
                                 onDrag = { change, dragAmount ->
@@ -378,13 +455,24 @@ fun NowPlayingScreen(
                                     }
                                 },
                                 onDragEnd = {
-                                    if (verticalDrag >= minimizeDragThresholdPx) onDismiss()
+                                    if (verticalDrag >= minimizeDragThresholdPx) {
+                                        // Closing a queue/lyrics/mixer sheet must reveal the
+                                        // player first. Only a second downward gesture from the
+                                        // collapsed player returns it to the mini-player.
+                                        if (panelExpanded) panelExpanded = false else onDismiss()
+                                    }
                                     verticalDrag = 0f
                                 },
                                 onDragCancel = { verticalDrag = 0f }
                             )
                         }
-                        .semantics { contentDescription = "Drag down to minimize player" },
+                        .semantics {
+                            contentDescription = if (panelExpanded) {
+                                "Drag down to close player panel"
+                            } else {
+                                "Drag down to minimize player"
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -395,6 +483,7 @@ fun NowPlayingScreen(
                             .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f))
                     )
                 }
+                if (panelExpanded) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -495,6 +584,9 @@ fun NowPlayingScreen(
                     }
                 }
 
+                } else {
+                    Spacer(Modifier.height(2.dp))
+                }
                 AnimatedContent(
                     targetState = panelExpanded,
                     modifier = Modifier.fillMaxWidth().weight(1f),
@@ -506,51 +598,105 @@ fun NowPlayingScreen(
                 ) { expanded ->
                     if (!expanded) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Bottom,
+                            horizontalAlignment = Alignment.Start
                         ) {
-                            val artworkShape = RoundedCornerShape(22.dp)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 310.dp)
-                                    .aspectRatio(1f)
-                                    .padding(horizontal = 4.dp)
-                                    .clip(artworkShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
+                            Spacer(Modifier.weight(1f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                TrackArtwork(
-                                    artworkUri = playback.artworkUri,
-                                    sourceUri = playback.sourceUri,
-                                    description = "Artwork for ${playback.title ?: "this song"}",
-                                    modifier = Modifier.fillMaxSize(),
-                                    shape = RoundedCornerShape(0.dp),
-                                    contentScale = ContentScale.Crop
-                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        playback.title ?: "Unknown title",
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        fontSize = 20.sp,
+                                        lineHeight = 25.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        playback.artist?.takeIf(String::isNotBlank) ?: "Unknown artist",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 14.sp,
+                                        lineHeight = 18.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onToggleFavorite,
+                                    modifier = Modifier.size(38.dp).semantics {
+                                        contentDescription = if (isFavorite) "Unlike current song" else "Like current song"
+                                    }
+                                ) {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (isFavorite) R.drawable.ph_heart_fill else R.drawable.ph_heart
+                                        ),
+                                        contentDescription = null,
+                                        tint = if (isFavorite) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                                if (videoId != null) {
+                                    IconButton(
+                                        onClick = startDownload,
+                                        enabled = downloadState?.state != DownloadEntity.COMPLETE &&
+                                            downloadState?.state != DownloadEntity.RUNNING &&
+                                            downloadState?.state != DownloadEntity.QUEUED,
+                                        modifier = Modifier.size(38.dp).semantics {
+                                            contentDescription = when (downloadState?.state) {
+                                                DownloadEntity.COMPLETE -> "Downloaded for offline listening"
+                                                DownloadEntity.RUNNING -> "Download in progress"
+                                                DownloadEntity.QUEUED -> "Download waiting"
+                                                else -> "Download song for offline listening"
+                                            }
+                                        }
+                                    ) {
+                                        when (downloadState?.state) {
+                                            DownloadEntity.COMPLETE -> Icon(
+                                                painterResource(R.drawable.ph_check_circle),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                            DownloadEntity.RUNNING, DownloadEntity.QUEUED -> CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                strokeWidth = 2.dp
+                                            )
+                                            else -> Icon(
+                                                painterResource(R.drawable.ph_download_simple),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { showSaveDialog = true },
+                                    modifier = Modifier.size(38.dp).semantics {
+                                        contentDescription = "Save song to a playlist"
+                                    }
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ph_list_plus),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
                             }
-                            Spacer(Modifier.height(18.dp))
-                            Text(
-                                playback.title ?: "Unknown title",
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 23.sp,
-                                lineHeight = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(Modifier.height(5.dp))
-                            Text(
-                                playback.artist?.takeIf(String::isNotBlank) ?: "Unknown artist",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 14.sp,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Spacer(Modifier.height(7.dp))
                             SyncedLyricStrip(
                                 trackId = playback.currentTrackId.orEmpty(),
                                 lyrics = lyrics,
@@ -574,12 +720,15 @@ fun NowPlayingScreen(
                                     artworkUri = playback.artworkUri,
                                     sourceUri = playback.sourceUri,
                                     description = "Artwork for ${playback.title ?: "this song"}",
-                                    modifier = Modifier.size(62.dp),
+                                    modifier = Modifier.size(62.dp).clickable { panelExpanded = false },
                                     shape = RoundedCornerShape(12.dp),
                                     contentScale = ContentScale.Crop
                                 )
                                 Column(
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { panelExpanded = false },
                                     verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Text(
@@ -634,21 +783,40 @@ fun NowPlayingScreen(
                                             .verticalScroll(rememberScrollState())
                                             .padding(bottom = 8.dp)
                                     ) {
-                                        Text(
-                                            "UP NEXT",
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 1.4.sp
-                                        )
-                                        Spacer(Modifier.height(9.dp))
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                "Playing next",
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                fontSize = 18.sp,
+                                                lineHeight = 22.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                when {
+                                                    videoId == null -> "Your local playback queue"
+                                                    queueLoading -> "Loading upcoming tracks..."
+                                                    queueError != null -> "Queue temporarily unavailable"
+                                                    nextSongs.isEmpty() -> "No upcoming tracks"
+                                                    else -> "${nextSongs.size} songs in your queue"
+                                                },
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp
+                                            )
+                                        }
                                         UpNextPanel(
                                             isYouTubeMusic = videoId != null,
                                             loading = queueLoading,
                                             error = queueError,
                                             songs = nextSongs,
                                             onPlay = { index ->
-                                                if (nextSongs.isNotEmpty()) onPlayYouTubeQueue(nextSongs, index)
+                                                if (nextSongs.isNotEmpty()) {
+                                                    onPlayYouTubeQueue(nextSongs, index)
+                                                    panelExpanded = false
+                                                }
                                             },
                                             onShowRelated = {
                                                 selectedPanel = PlayerPanel.RELATED
@@ -677,6 +845,7 @@ fun NowPlayingScreen(
                                             onPlay = { index ->
                                                 relatedSongs.getOrNull(index)?.let {
                                                     onPlayYouTubeQueue(listOf(it), 0)
+                                                    panelExpanded = false
                                                 }
                                             }
                                         )
@@ -845,17 +1014,17 @@ private fun PlayerPanelAction(
     }
     Column(
         modifier = modifier
-            .height(58.dp)
+            .heightIn(min = 66.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .semantics { contentDescription = label }
             .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .background(
                     if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
@@ -880,9 +1049,12 @@ private fun PlayerPanelAction(
                 selected -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
-            fontSize = 10.sp,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1079,7 +1251,7 @@ private fun UpNextPanel(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onPlay(index) }
-                        .padding(horizontal = 6.dp, vertical = 9.dp),
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TrackArtwork(
@@ -1202,22 +1374,49 @@ private fun PlayerSoundControls() {
             ) ?: SonaraAudioEffectsController.PRESET_ORIGINAL
         )
     }
+    var eqBands by remember(preferences) {
+        mutableStateOf(
+            listOf(
+                preferences.getInt(SonaraAudioEffectsController.KEY_EQ_60, 0) / 100f,
+                preferences.getInt(SonaraAudioEffectsController.KEY_EQ_250, 0) / 100f,
+                preferences.getInt(SonaraAudioEffectsController.KEY_EQ_1000, 0) / 100f,
+                preferences.getInt(SonaraAudioEffectsController.KEY_EQ_4000, 0) / 100f,
+                preferences.getInt(SonaraAudioEffectsController.KEY_EQ_12000, 0) / 100f
+            )
+        )
+    }
+    val eqKeys = listOf(
+        SonaraAudioEffectsController.KEY_EQ_60,
+        SonaraAudioEffectsController.KEY_EQ_250,
+        SonaraAudioEffectsController.KEY_EQ_1000,
+        SonaraAudioEffectsController.KEY_EQ_4000,
+        SonaraAudioEffectsController.KEY_EQ_12000
+    )
+    val eqLabels = listOf("60", "250", "1k", "4k", "12k")
     val presets = listOf(
         SonaraAudioEffectsController.PRESET_ORIGINAL to "Original",
         SonaraAudioEffectsController.PRESET_WARM to "Warm",
         SonaraAudioEffectsController.PRESET_VOCAL to "Vocal",
         SonaraAudioEffectsController.PRESET_BASS to "Bass",
-        SonaraAudioEffectsController.PRESET_BRIGHT to "Bright"
+        SonaraAudioEffectsController.PRESET_BRIGHT to "Bright",
+        SonaraAudioEffectsController.PRESET_CUSTOM to "Custom"
     )
     val colors = MaterialTheme.colorScheme
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = colors.primary,
+        activeTrackColor = colors.primary,
+        inactiveTrackColor = colors.onSurfaceVariant.copy(alpha = 0.48f),
+        activeTickColor = colors.onPrimary,
+        inactiveTickColor = colors.outlineVariant
+    )
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("SOUND EXPERIENCE", color = colors.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            Text("Shape the sound while you listen.", color = colors.onSurfaceVariant, fontSize = 12.sp)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("MIXER", color = colors.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.35.sp)
+            Text("Shape your sound. Changes apply while music plays.", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
         }
 
         SoundControlToggle(
@@ -1229,7 +1428,6 @@ private fun PlayerSoundControls() {
                 preferences.edit().putBoolean(SonaraAudioEffectsController.KEY_SPATIAL, it).apply()
             }
         )
-        SoundControlDivider()
         SoundControlToggle(
             title = "Speaker clarity",
             description = "A light presence tune for the phone speaker. Automatically suspended on headphones.",
@@ -1239,42 +1437,63 @@ private fun PlayerSoundControls() {
                 preferences.edit().putBoolean(SonaraAudioEffectsController.KEY_SPEAKER_CLARITY, it).apply()
             }
         )
-        SoundControlDivider()
 
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Bass boost", modifier = Modifier.weight(1f), color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text("${bass.toInt()}%", color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = colors.surface.copy(alpha = 0.96f),
+            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.72f))
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Bass boost", modifier = Modifier.weight(1f), color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${bass.toInt()}%", color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = bass,
+                    onValueChange = { bass = it },
+                    onValueChangeFinished = {
+                        preferences.edit().putInt(SonaraAudioEffectsController.KEY_BASS, bass.toInt().coerceIn(0, 100)).apply()
+                    },
+                    valueRange = 0f..100f,
+                    colors = sliderColors
+                )
+                Text("Keep at 0% for the original bass response.", color = colors.onSurfaceVariant, fontSize = 11.sp)
             }
-            Slider(
-                value = bass,
-                onValueChange = { bass = it },
-                onValueChangeFinished = {
-                    preferences.edit().putInt(SonaraAudioEffectsController.KEY_BASS, bass.toInt().coerceIn(0, 100)).apply()
-                },
-                valueRange = 0f..100f
-            )
-            Text("Keep at 0% for the original bass response.", color = colors.onSurfaceVariant, fontSize = 11.sp)
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Volume lift", modifier = Modifier.weight(1f), color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text(String.format(Locale.ROOT, "+%.1f dB", volumeLift), color = colors.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = colors.surface.copy(alpha = 0.96f),
+            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.72f))
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Volume lift", modifier = Modifier.weight(1f), color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(String.format(Locale.ROOT, "+%.1f dB", volumeLift), color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = volumeLift,
+                    onValueChange = { volumeLift = it },
+                    onValueChangeFinished = {
+                        preferences.edit().putInt(
+                            SonaraAudioEffectsController.KEY_LOUDNESS,
+                            (volumeLift * 100f).toInt().coerceIn(0, 400)
+                        ).apply()
+                    },
+                    valueRange = 0f..4f,
+                    steps = 7,
+                    colors = sliderColors
+                )
+                Text("A small lift helps quieter recordings. Higher gain can compress peaks.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
             }
-            Slider(
-                value = volumeLift,
-                onValueChange = { volumeLift = it },
-                onValueChangeFinished = {
-                    preferences.edit().putInt(
-                        SonaraAudioEffectsController.KEY_LOUDNESS,
-                        (volumeLift * 100f).toInt().coerceIn(0, 400)
-                    ).apply()
-                },
-                valueRange = 0f..4f,
-                steps = 7
-            )
-            Text("A small lift helps quieter recordings. Higher gain can compress peaks.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1288,18 +1507,182 @@ private fun PlayerSoundControls() {
                         selected = preset == key,
                         onClick = {
                             preset = key
-                            preferences.edit().putString(SonaraAudioEffectsController.KEY_PRESET, key).apply()
+                            val isCustom = key == SonaraAudioEffectsController.PRESET_CUSTOM
+                            preferences.edit()
+                                .putString(SonaraAudioEffectsController.KEY_PRESET, key)
+                                .putBoolean(SonaraAudioEffectsController.KEY_EQ_CUSTOM, isCustom)
+                                .apply()
                         },
                         label = { Text(label) }
                     )
                 }
             }
         }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = colors.surface.copy(alpha = 0.96f),
+            border = BorderStroke(1.dp, colors.outline)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 13.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "CUSTOM EQ",
+                        color = colors.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "Drag up to boost · down to soften",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 9.sp
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    eqBands.forEachIndexed { index, bandValue ->
+                        VerticalEqualizerBand(
+                            label = eqLabels[index],
+                            value = bandValue,
+                            modifier = Modifier.weight(1f),
+                            onValueChange = { value ->
+                                eqBands = eqBands.toMutableList().also { it[index] = value }
+                            },
+                            onValueChangeFinished = {
+                                preset = SonaraAudioEffectsController.PRESET_CUSTOM
+                                preferences.edit()
+                                    .putInt(eqKeys[index], (eqBands[index] * 100f).toInt())
+                                    .putString(
+                                        SonaraAudioEffectsController.KEY_PRESET,
+                                        SonaraAudioEffectsController.PRESET_CUSTOM
+                                    )
+                                    .putBoolean(SonaraAudioEffectsController.KEY_EQ_CUSTOM, true)
+                                    .apply()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
         Text(
             "All controls start neutral. Your phone's audio hardware may affect the result.",
             color = colors.onSurfaceVariant,
             fontSize = 11.sp,
             lineHeight = 16.sp
+        )
+    }
+}
+
+@Composable
+private fun VerticalEqualizerBand(
+    label: String,
+    value: Float,
+    modifier: Modifier = Modifier,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val topInsetPx = with(density) { 6.dp.toPx() }
+    val trackWidthPx = with(density) { 5.dp.toPx() }
+    val thumbRadiusPx = with(density) { 7.dp.toPx() }
+    val thumbStrokePx = with(density) { 1.25.dp.toPx() }
+    val zeroTickWidthPx = with(density) { 18.dp.toPx() }
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            label,
+            color = colors.onSurfaceVariant,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(112.dp)
+                .pointerInput(label, topInsetPx) {
+                    val top = topInsetPx
+                    val bottom = size.height - top
+                    fun valueAt(y: Float): Float {
+                        val fraction = (1f - ((y - top) / (bottom - top))).coerceIn(0f, 1f)
+                        return -12f + fraction * 24f
+                    }
+                    detectDragGestures(
+                        onDragStart = { position -> onValueChange(valueAt(position.y)) },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            onValueChange(valueAt(change.position.y))
+                        },
+                        onDragEnd = onValueChangeFinished,
+                        onDragCancel = onValueChangeFinished
+                    )
+                }
+                .semantics { contentDescription = "$label Hz custom equalizer band" }
+        ) {
+            val top = topInsetPx
+            val bottom = size.height - top
+            val centerX = size.width / 2f
+            val fraction = ((value.coerceIn(-12f, 12f) + 12f) / 24f)
+            val thumbY = bottom - fraction * (bottom - top)
+            val zeroY = (top + bottom) / 2f
+
+            drawLine(
+                color = colors.onSurfaceVariant.copy(alpha = 0.48f),
+                start = Offset(centerX, top),
+                end = Offset(centerX, bottom),
+                strokeWidth = trackWidthPx,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = colors.outline,
+                start = Offset(centerX - zeroTickWidthPx / 2f, zeroY),
+                end = Offset(centerX + zeroTickWidthPx / 2f, zeroY),
+                strokeWidth = 1.5f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = if (value >= 0f) colors.primary else colors.onSurfaceVariant,
+                start = Offset(centerX, zeroY),
+                end = Offset(centerX, thumbY),
+                strokeWidth = trackWidthPx + thumbStrokePx,
+                cap = StrokeCap.Round
+            )
+            drawCircle(
+                color = colors.primary.copy(alpha = 0.16f),
+                radius = thumbRadiusPx * 1.75f,
+                center = Offset(centerX, thumbY)
+            )
+            drawCircle(
+                color = colors.primary,
+                radius = thumbRadiusPx,
+                center = Offset(centerX, thumbY)
+            )
+            drawCircle(
+                color = colors.onPrimary,
+                radius = thumbRadiusPx * 0.34f,
+                center = Offset(centerX, thumbY)
+            )
+        }
+        Text(
+            String.format(Locale.ROOT, "%+.0f", value),
+            color = if (value == 0f) colors.onSurfaceVariant
+            else if (value > 0f) colors.primary else colors.secondary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
         )
     }
 }
@@ -1311,16 +1694,24 @@ private fun SoundControlToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Row(
+    val colors = MaterialTheme.colorScheme
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surface.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.72f))
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(description, color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -1673,42 +2064,68 @@ private fun SyncedLyricStrip(
             .padding(horizontal = 2.dp, vertical = 5.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        Text(
-            text = lyricLineText(
-                line = line,
-                positionMs = position,
-                activeLine = true,
-                activeColor = colors.primary,
-                inactiveColor = colors.onBackground.copy(alpha = 0.62f)
-            ),
+        AnimatedLyricLine(
+            line = line,
+            positionMs = position,
+            activeLine = true,
+            activeColor = colors.primary,
+            inactiveColor = colors.onBackground.copy(alpha = 0.62f),
             fontSize = 16.sp,
             lineHeight = 22.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
     }
 }
 
-/** One line becomes a word-timed karaoke line when the source supplies timestamps. */
-private fun lyricLineText(
+/**
+ * Word-synced karaoke highlighting. Each word animates its tint independently so the
+ * outgoing word fades while the incoming word brightens instead of snapping instantly.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AnimatedLyricLine(
     line: com.mnzonex.sonara.feature.player.lyrics.LyricLine,
     positionMs: Long,
     activeLine: Boolean,
     activeColor: Color,
-    inactiveColor: Color
-) = buildAnnotatedString {
-    line.words.forEachIndexed { index, word ->
-        val wordIsActive = activeLine && positionMs >= word.start && positionMs < word.end
-        withStyle(
-            SpanStyle(
-                color = if (wordIsActive) activeColor else inactiveColor,
-                fontWeight = if (wordIsActive) FontWeight.Bold else FontWeight.Medium
+    inactiveColor: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    lineHeight: androidx.compose.ui.unit.TextUnit,
+    fontWeight: FontWeight,
+    modifier: Modifier = Modifier
+) {
+    if (line.words.isEmpty()) {
+        Text(
+            text = line.text,
+            color = if (activeLine) activeColor else inactiveColor,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = fontWeight,
+            modifier = modifier
+        )
+        return
+    }
+
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.Start,
+        verticalArrangement = Arrangement.spacedBy(1.dp)
+    ) {
+        line.words.forEachIndexed { index, word ->
+            val isActive = activeLine && positionMs >= word.start && positionMs < word.end
+            val animatedColor by animateColorAsState(
+                targetValue = if (isActive) activeColor else inactiveColor,
+                animationSpec = tween(durationMillis = 260),
+                label = "lyric-word-${word.start}"
             )
-        ) {
-            append(word.text)
-            if (index < line.words.lastIndex) append(" ")
+            Text(
+                text = word.text + if (index < line.words.lastIndex) " " else "",
+                color = animatedColor,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                fontWeight = if (isActive) FontWeight.Bold else fontWeight
+            )
         }
     }
 }
@@ -1878,14 +2295,12 @@ private fun SyncedLyricsList(
             // Only the active line subscribes to the 100 ms playback clock; the other visible
             // rows remain stable until the active lyric changes.
             val linePosition = if (active) positionState.value else 0L
-            Text(
-                text = lyricLineText(
-                    line = line,
-                    positionMs = linePosition,
-                    activeLine = active,
-                    activeColor = colors.primary,
-                    inactiveColor = colors.onSurface.copy(alpha = 0.50f)
-                ),
+            AnimatedLyricLine(
+                line = line,
+                positionMs = linePosition,
+                activeLine = active,
+                activeColor = colors.primary,
+                inactiveColor = colors.onSurface.copy(alpha = 0.50f),
                 fontSize = if (active) 22.sp else 17.sp,
                 lineHeight = if (active) 29.sp else 24.sp,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,

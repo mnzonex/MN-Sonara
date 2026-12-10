@@ -1,6 +1,7 @@
 package com.mnzonex.sonara.data.scanner
 
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
@@ -144,6 +145,42 @@ class MediaStoreLocalAudioScanner(context: Context) {
                 }
             }
         }
+    }
+
+    /**
+     * Rename a MediaStore audio item after Android has granted write access with
+     * MediaStore.createWriteRequest. The extension is preserved and the item URI stays stable.
+     */
+    suspend fun renameTrack(trackId: String, newTitle: String) = withContext(Dispatchers.IO) {
+        val id = trackId.toLongOrNull()
+            ?: throw IllegalArgumentException("This local song has an invalid MediaStore ID.")
+        val title = newTitle.trim().take(120)
+        require(title.isNotBlank()) { "Song name cannot be blank." }
+        require(title.none { it in charArrayOf('/', '\\', ':', '*', '?', '"', '<', '>', '|') }) {
+            "Please remove file-name characters such as / or :."
+        }
+
+        val uri = ContentUris.withAppendedId(audioCollection, id)
+        val currentName = resolver.query(
+            uri,
+            arrayOf(MediaStore.Audio.Media.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        } ?: throw IllegalStateException("This local song is no longer available.")
+
+        val extension = currentName.substringAfterLast('.', "")
+            .takeIf { currentName.contains('.') && it.isNotBlank() }
+            ?.let { ".$it" }.orEmpty()
+        val baseName = title.removeSuffix(extension).trim().ifBlank { title }
+        val values = ContentValues().apply {
+            put(MediaStore.Audio.Media.TITLE, baseName)
+            put(MediaStore.Audio.Media.DISPLAY_NAME, baseName + extension)
+        }
+        val updated = resolver.update(uri, values, null, null)
+        if (updated <= 0) throw IllegalStateException("Android could not rename this song.")
     }
 
     /**

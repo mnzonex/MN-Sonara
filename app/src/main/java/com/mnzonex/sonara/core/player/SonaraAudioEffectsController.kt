@@ -26,7 +26,18 @@ internal class SonaraAudioEffectsController(
     private var headphonesConnected = false
 
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == KEY_BASS || key == KEY_PRESET || key == KEY_SPEAKER_CLARITY || key == KEY_LOUDNESS) {
+        if (
+            key == KEY_BASS ||
+            key == KEY_PRESET ||
+            key == KEY_SPEAKER_CLARITY ||
+            key == KEY_LOUDNESS ||
+            key == KEY_EQ_CUSTOM ||
+            key == KEY_EQ_60 ||
+            key == KEY_EQ_250 ||
+            key == KEY_EQ_1000 ||
+            key == KEY_EQ_4000 ||
+            key == KEY_EQ_12000
+        ) {
             applyPreferences()
         }
     }
@@ -47,7 +58,12 @@ internal class SonaraAudioEffectsController(
         val loudnessGainMb = preferences.getInt(KEY_LOUDNESS, 0).coerceIn(0, MAX_LOUDNESS_GAIN_MB)
         val preset = preferences.getString(KEY_PRESET, PRESET_ORIGINAL) ?: PRESET_ORIGINAL
         val speakerClarity = preferences.getBoolean(KEY_SPEAKER_CLARITY, false)
-        val activePreset = if (!headphonesConnected && speakerClarity) PRESET_SPEAKER else preset
+        val customEqualizer = preferences.getBoolean(KEY_EQ_CUSTOM, false)
+        val activePreset = when {
+            !headphonesConnected && speakerClarity -> PRESET_SPEAKER
+            customEqualizer -> PRESET_CUSTOM
+            else -> preset
+        }
 
         val wantsEqualizer = activePreset != PRESET_ORIGINAL
         val wantsBass = bassStrength > 0
@@ -81,7 +97,12 @@ internal class SonaraAudioEffectsController(
             val maximum = range[1].toInt()
             for (index in 0 until effect.numberOfBands.toInt()) {
                 val frequencyHz = effect.getCenterFreq(index.toShort()) / 1_000
-                val gainMb = equalizerGain(preset, frequencyHz).coerceIn(minimum, maximum)
+                val requestedGain = if (preset == PRESET_CUSTOM) {
+                    customEqualizerGain(frequencyHz)
+                } else {
+                    equalizerGain(preset, frequencyHz)
+                }
+                val gainMb = requestedGain.coerceIn(minimum, maximum)
                 effect.setBandLevel(index.toShort(), gainMb.toShort())
             }
             effect.enabled = enabled
@@ -121,6 +142,29 @@ internal class SonaraAudioEffectsController(
             else -> 0
         }
         else -> 0
+    }
+
+    /** Interpolates the five user EQ points in log-frequency space for the device's actual bands. */
+    private fun customEqualizerGain(frequencyHz: Int): Int {
+        val frequencies = intArrayOf(60, 250, 1_000, 4_000, 12_000)
+        val gains = intArrayOf(
+            preferences.getInt(KEY_EQ_60, 0),
+            preferences.getInt(KEY_EQ_250, 0),
+            preferences.getInt(KEY_EQ_1000, 0),
+            preferences.getInt(KEY_EQ_4000, 0),
+            preferences.getInt(KEY_EQ_12000, 0)
+        )
+        if (frequencyHz <= frequencies.first()) return gains.first()
+        if (frequencyHz >= frequencies.last()) return gains.last()
+
+        val upper = frequencies.indexOfFirst { it >= frequencyHz }.coerceAtLeast(1)
+        val lower = upper - 1
+        val logLow = kotlin.math.ln(frequencies[lower].toDouble())
+        val logHigh = kotlin.math.ln(frequencies[upper].toDouble())
+        val fraction = (
+            (kotlin.math.ln(frequencyHz.toDouble()) - logLow) / (logHigh - logLow)
+        ).toFloat()
+        return (gains[lower] + (gains[upper] - gains[lower]) * fraction).toInt()
     }
 
     private fun applyBassBoost(strength: Int) {
@@ -165,12 +209,19 @@ internal class SonaraAudioEffectsController(
         const val KEY_LOUDNESS = "loudness_gain_mb"
         const val KEY_PRESET = "equalizer_preset"
         const val KEY_SPEAKER_CLARITY = "speaker_clarity"
+        const val KEY_EQ_CUSTOM = "equalizer_custom_enabled"
+        const val KEY_EQ_60 = "equalizer_60hz_mb"
+        const val KEY_EQ_250 = "equalizer_250hz_mb"
+        const val KEY_EQ_1000 = "equalizer_1khz_mb"
+        const val KEY_EQ_4000 = "equalizer_4khz_mb"
+        const val KEY_EQ_12000 = "equalizer_12khz_mb"
 
         const val PRESET_ORIGINAL = "original"
         const val PRESET_WARM = "warm"
         const val PRESET_VOCAL = "vocal"
         const val PRESET_BASS = "bass"
         const val PRESET_BRIGHT = "bright"
+        const val PRESET_CUSTOM = "custom"
         private const val PRESET_SPEAKER = "speaker"
         private const val MAX_LOUDNESS_GAIN_MB = 400
     }

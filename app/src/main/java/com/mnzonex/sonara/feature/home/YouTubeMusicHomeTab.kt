@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -48,6 +49,7 @@ import com.mnzonex.sonara.core.designsystem.theme.GradientCircleButton
 import com.mnzonex.sonara.core.designsystem.theme.SonaraGlyph
 import com.mnzonex.sonara.core.designsystem.theme.SonaraGradients
 import com.mnzonex.sonara.feature.player.TrackArtwork
+import com.mnzonex.sonara.feature.player.prefetchRemoteArtwork
 import com.mnzonex.sonara.source.youtube.model.AlbumItem
 import com.mnzonex.sonara.source.youtube.model.ArtistItem
 import com.mnzonex.sonara.source.youtube.model.Category
@@ -94,6 +96,21 @@ fun YouTubeMusicHomeTab(
     val visibleShelves = remember(shelves) {
         shelves.filter { it.items.isNotEmpty() }
             .map { shelf -> shelf to shelf.items.distinctBy { it.id } }
+    }
+    val context = LocalContext.current
+    val artworkToPrefetch = remember(visibleShelves) {
+        visibleShelves.take(3)
+            .flatMap { (_, items) -> items.take(5) }
+            .mapNotNull { it.thumbnail?.takeIf(String::isNotBlank) }
+            .distinct()
+            .take(12)
+    }
+    LaunchedEffect(artworkToPrefetch) {
+        // Warm the first shelves before they enter the viewport so images do not wait
+        // for a scroll/recomposition to start their network request.
+        artworkToPrefetch.forEach { url ->
+            prefetchRemoteArtwork(context, url, maxDimension = 320)
+        }
     }
     val greeting = remember { greetingForNow() }
     val heroItem = remember(visibleShelves) { visibleShelves.firstOrNull()?.second?.firstOrNull() }
@@ -485,7 +502,8 @@ private fun MusicCoverTile(
                 sourceUri = null,
                 description = item.title,
                 modifier = Modifier.fillMaxSize(),
-                shape = shape
+                shape = shape,
+                remoteMaxDimension = 320
             )
             if (!isArtist) {
                 Box(
