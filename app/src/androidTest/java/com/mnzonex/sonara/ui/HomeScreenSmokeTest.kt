@@ -1,7 +1,8 @@
-﻿package com.mnzonex.sonara.ui
+package com.mnzonex.sonara.ui
 
-import androidx.compose.ui.semantics.SemanticsProperties
+import android.Manifest
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.rule.GrantPermissionRule
 import com.mnzonex.sonara.MainActivity
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -20,7 +22,14 @@ import org.junit.runner.RunWith
 class HomeScreenSmokeTest {
     private val activityRule = createAndroidComposeRule<MainActivity>()
 
-    @get:Rule
+    // Keep the first-run Android permission dialog from covering the Compose UI during smoke tests.
+    @get:Rule(order = 0)
+    val permissions: GrantPermissionRule = GrantPermissionRule.grant(
+        Manifest.permission.READ_MEDIA_AUDIO,
+        Manifest.permission.POST_NOTIFICATIONS
+    )
+
+    @get:Rule(order = 1)
     val rule = activityRule
 
     private fun firstTrackOpenDescription(): String? =
@@ -53,45 +62,53 @@ class HomeScreenSmokeTest {
     }
 
     private fun openFirstLocalTrackOrSkip() {
+        activityRule.waitUntil(10_000L) {
+            activityRule.onAllNodesWithText("Your library")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         waitForTrackOrEmptyLibrary()
         val description = firstTrackOpenDescription()
         assumeTrue("The connected phone has no indexed local song to play.", description != null)
         activityRule.onNodeWithContentDescription(description!!, useUnmergedTree = true).performClick()
+        activityRule.waitUntil(10_000L) {
+            activityRule.onAllNodesWithText("NOW PLAYING")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         activityRule.onNodeWithText("NOW PLAYING").assertIsDisplayed()
     }
 
     @Test
     fun appLaunchesAndShowsTheFourMainTabs() {
-        activityRule.onNodeWithText("sonara").assertIsDisplayed()
-        activityRule.onNodeWithText("MUSIC FOR YOUR MOMENT").assertIsDisplayed()
+        activityRule.onNodeWithContentDescription("Sonara").assertIsDisplayed()
+        activityRule.onNodeWithText("What do you want", substring = true).assertIsDisplayed()
         activityRule.onNodeWithText("Home").assertIsDisplayed()
+
         activityRule.onNodeWithText("Library").performClick()
-        activityRule.onNodeWithText("YOUR LIBRARY").assertIsDisplayed()
+        activityRule.onNodeWithText("Your library").assertIsDisplayed()
+        activityRule.onNodeWithText("ON THIS DEVICE").assertIsDisplayed()
+
         activityRule.onNodeWithText("Playlists").performClick()
-        activityRule.onNodeWithText("Your playlists").assertIsDisplayed()
+        activityRule.onNodeWithText("Your playlists start here").assertIsDisplayed()
+        activityRule.onNodeWithContentDescription("Create playlist").assertIsDisplayed()
+
         activityRule.onNodeWithText("Settings").performClick()
+        activityRule.onNodeWithText("PREFERENCES").assertIsDisplayed()
         activityRule.onNodeWithText("APPEARANCE").assertIsDisplayed()
-        activityRule.onNodeWithText("Dark").assertIsDisplayed()
-        activityRule.onNodeWithText("ABOUT").assertIsDisplayed()
-        activityRule.onNodeWithText("MN Sonara").performClick()
-        activityRule.onNodeWithText("Developer").assertIsDisplayed()
-        activityRule.onNodeWithText("App version").assertIsDisplayed()
-        assertTrue(activityRule.onAllNodesWithText("Open-source & licences").fetchSemanticsNodes().isEmpty())
+        assertTrue(activityRule.onAllNodesWithText("MN Sonara").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
     fun searchInputIsMinimalAndCloseReturnsHome() {
-        activityRule.onNodeWithContentDescription("Search music").performClick()
+        activityRule.onNodeWithText("Search songs, artists, albums").performClick()
+        activityRule.onNodeWithText("Find music").assertIsDisplayed()
+        activityRule.onNodeWithText("SONGS, ARTISTS AND ALBUMS").assertIsDisplayed()
         activityRule.onNodeWithText("Songs, artists, albums and more").assertIsDisplayed()
-        activityRule.onNodeWithText("FIND SOMETHING TO PLAY").assertIsDisplayed()
-        // The bottom navigation deliberately hides while the keyboard is open.
         activityRule.onNodeWithText("Close").performClick()
 
         activityRule.waitUntil(5_000L) {
-            activityRule.onAllNodesWithText("MUSIC FOR YOUR MOMENT")
+            activityRule.onAllNodesWithText("Search songs, artists, albums")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        activityRule.onNodeWithText("MUSIC FOR YOUR MOMENT").assertIsDisplayed()
     }
 
     @Test

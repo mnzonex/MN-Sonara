@@ -87,9 +87,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // Run instrumentation tests against the isolated .perf package on physical devices.
-    testBuildType = "perf"
-
+    // Instrumentation tests run against the unminified debug target. The perf APK stays minified for realistic frame-time measurements.
+    // This keeps test-only runtime dependencies out of the production/performance APK.
+    testBuildType = "debug"
     testOptions {
         animationsDisabled = true
     }
