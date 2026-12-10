@@ -597,13 +597,6 @@ fun NowPlayingScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        selectedPanel.label.uppercase(),
-                                        color = artworkAccent,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.3.sp
-                                    )
                                 }
                                 GlassGlyphButton(
                                     onClick = { panelExpanded = false },
@@ -693,14 +686,6 @@ fun NowPlayingScreen(
                                             .verticalScroll(rememberScrollState())
                                             .padding(bottom = 8.dp)
                                     ) {
-                                        Text(
-                                            "SOUND EXPERIENCE",
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 1.4.sp
-                                        )
-                                        Spacer(Modifier.height(9.dp))
                                         PlayerSoundControls()
                                     }
                                 }
