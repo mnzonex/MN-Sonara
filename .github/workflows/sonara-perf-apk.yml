@@ -1,0 +1,61 @@
+name: Sonara Perf APK
+
+on:
+  push:
+    branches: [redesign/reference-driven]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/sonara-perf-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  perf-apk:
+    name: Test and package Perf APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK platform
+        run: sdkmanager --install "platforms;android-36"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Run unit tests
+        run: gradle :app:testPerfUnitTest
+
+      - name: Compile Android instrumentation tests
+        run: gradle :app:compilePerfAndroidTestKotlin
+
+      - name: Build Perf APK
+        run: gradle :app:assemblePerf
+
+      - name: Upload Perf APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonara-perf-apk
+          path: app/build/outputs/apk/perf/*.apk
+          if-no-files-found: error
+          retention-days: 14
