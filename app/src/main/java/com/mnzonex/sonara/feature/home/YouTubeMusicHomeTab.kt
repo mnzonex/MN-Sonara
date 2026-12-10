@@ -57,6 +57,8 @@ import com.mnzonex.sonara.source.youtube.model.MusicItem
 import com.mnzonex.sonara.source.youtube.model.PlaylistItem
 import com.mnzonex.sonara.source.youtube.model.Shelf
 import com.mnzonex.sonara.source.youtube.model.Song
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
@@ -98,22 +100,30 @@ fun YouTubeMusicHomeTab(
             .map { shelf -> shelf to shelf.items.distinctBy { it.id } }
     }
     val context = LocalContext.current
-    val artworkToPrefetch = remember(visibleShelves) {
-        visibleShelves.take(3)
-            .flatMap { (_, items) -> items.take(5) }
-            .mapNotNull { it.thumbnail?.takeIf(String::isNotBlank) }
-            .distinct()
-            .take(12)
-    }
-    LaunchedEffect(artworkToPrefetch) {
-        // Warm the first shelves before they enter the viewport so images do not wait
-        // for a scroll/recomposition to start their network request.
-        artworkToPrefetch.forEach { url ->
-            prefetchRemoteArtwork(context, url, maxDimension = 320)
-        }
-    }
+    val prefetchedArtworkUrls = remember { mutableSetOf<String>() }
     val greeting = remember { greetingForNow() }
     val heroItem = remember(visibleShelves) { visibleShelves.firstOrNull()?.second?.firstOrNull() }
+    val artworkToPrefetch = remember(visibleShelves, heroItem?.id) {
+        visibleShelves.take(3)
+            .flatMap { (_, items) -> items.take(4) }
+            .distinctBy { it.id }
+            .filterNot { it.id == heroItem?.id }
+            .mapNotNull { item ->
+                item.thumbnail?.takeIf(String::isNotBlank)?.let { url -> url to 320 }
+            }
+            .distinctBy { it.first }
+            .take(8)
+    }
+    LaunchedEffect(artworkToPrefetch) {
+        // The hero loads at normal priority. Warm only upcoming covers in a paced batch
+        // so speculative image work does not compete with playback or visible content.
+        artworkToPrefetch.forEach { (url, maxDimension) ->
+            if (prefetchedArtworkUrls.add(url)) {
+                delay(140L)
+                prefetchRemoteArtwork(context, url, maxDimension = maxDimension)
+            }
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -348,7 +358,28 @@ fun YouTubeMusicHomeTab(
                     subtitle = shelf.subtitle,
                     modifier = Modifier.padding(horizontal = EdgePadding)
                 )
+                val shelfListState = rememberLazyListState()
+                LaunchedEffect(shelfListState, shelfItems) {
+                    snapshotFlow {
+                        shelfListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                    }
+                        .distinctUntilChanged()
+                        .filter { it >= 0 && it < shelfItems.lastIndex }
+                        .collectLatest { lastVisibleIndex ->
+                            // Wait for a horizontal scroll burst to settle, then warm the next
+                            // few covers. The rolling window has no end-of-feed image cap.
+                            delay(160L)
+                            shelfItems.drop(lastVisibleIndex + 1).take(4).forEach { nextItem ->
+                                val imageUrl = nextItem.thumbnail?.takeIf(String::isNotBlank)
+                                if (imageUrl != null && prefetchedArtworkUrls.add(imageUrl)) {
+                                    prefetchRemoteArtwork(context, imageUrl, maxDimension = 320)
+                                    delay(100L)
+                                }
+                            }
+                        }
+                }
                 LazyRow(
+                    state = shelfListState,
                     contentPadding = PaddingValues(horizontal = EdgePadding),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -413,7 +444,8 @@ private fun HeroCard(
             sourceUri = null,
             description = item.title,
             modifier = Modifier.fillMaxSize(),
-            shape = shape
+            shape = shape,
+            remoteMaxDimension = 512
         )
         Box(
             Modifier.fillMaxSize().background(
