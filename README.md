@@ -6,16 +6,16 @@
 </p>
 
 <p align="center">
-  <strong>Platforms:</strong> Android · Windows x64 (desktop preview) ·
-  <strong>Android package:</strong> `com.mnzonex.sonara` ·
-  <strong>Android release:</strong> `0.1.8` (version code `11`) ·
-  <strong>Desktop source:</strong> `0.2.0` (pre-release)
+  <strong>Platforms:</strong> Android · Windows x64 (desktop preview)<br/>
+  <strong>Android package:</strong> `com.mnzonex.sonara`<br/>
+  <strong>Combined release target:</strong> `0.2.0` (Android version code `12`)
 </p>
 
 ---
 
 <p align="center">
   <a href="https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk"><strong>Download latest Android APK</strong></a> ·
+  <a href="https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe"><strong>Download latest Windows installer (.exe)</strong></a> ·
   <a href="https://github.com/mnzonex/MN-Sonara/releases/latest">Release notes</a>
 </p>
 
@@ -166,10 +166,10 @@ Also perform a manual device test for permissions, local scanning, library persi
 - The signed Release build checks the repository's latest stable GitHub Release once per 24 hours and offers a manual check in Settings.
 - Update downloads are checked for an allowed HTTPS GitHub release path, plausible size, APK ZIP signature and the release SHA-256 digest when present.
 - Android's package installer performs the final update; the user must approve installation and grant the required install permission.
-- The release updater expects this repository to be publicly readable and a stable GitHub Release to contain a signed `.apk` asset. A private repository returns 404 to unauthenticated clients. No GitHub token is embedded in the APK.
+- The Android updater selects the signed `MN-Sonara-Android.apk` asset from the latest combined GitHub Release. The Windows updater independently selects `MN-Sonara-Windows-x64.exe` from the same release metadata. Both stable asset URLs are public; no GitHub token is embedded in either application.
 - Debug, Perf and Benchmark variants do not run the public updater.
 
-A release must include release notes, the signed APK and the corresponding source for that exact build. Keep the source archive and dependency notices accessible with the release. See [docs/RELEASE-GUIDE.md](docs/RELEASE-GUIDE.md).
+A combined release must include the signed Android APK, the direct Windows installer EXE, both platform checksum manifests, release notes and the corresponding source for that exact build. Keep the source archive and dependency notices accessible with the release. See [docs/RELEASE-GUIDE.md](docs/RELEASE-GUIDE.md).
 
 ## Windows desktop preview
 
@@ -179,16 +179,17 @@ The desktop preview currently includes a Windows-oriented library/search layout,
 
 ### Windows build
 
-- Workflow: [Windows Desktop CI](.github/workflows/desktop-windows.yml).
+- CI workflow: [Windows Desktop CI](.github/workflows/desktop-windows.yml). The combined public release is produced by [MN Sonara Combined Release](.github/workflows/android-release.yml).
 - Target: Windows x64 installer (MN-Sonara-Windows-x64.exe).
 - Build toolchain: JDK 21 and WiX Toolset 3.
 - The workflow downloads the official VLC 3.0.24 Windows x64 runtime, verifies its upstream SHA-256 checksum, and bundles the runtime so the user does not need to install VLC separately. Its original license and notice files are retained in the packaged runtime.
 - The desktop updater checks the same public GitHub Releases feed, requires the exact MN-Sonara-Windows-x64.exe asset and a GitHub SHA-256 digest, verifies the downloaded executable, and opens the installer only after the user selects Install.
-- The Android latest-release asset remains MN-Sonara-Android.apk. The first stable combined release must carry both assets with one aligned release version; do not publish a Windows-only latest release while Android is still on an older version.
+- Stable direct downloads: [Android APK](https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk) · [Windows x64 installer](https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe). The links are separate even though both files belong to the same release.
+- Each combined stable release carries both `MN-Sonara-Android.apk` and `MN-Sonara-Windows-x64.exe` under one aligned version tag. Android and Windows update managers select only their own named asset from the shared release.
 
 The desktop preview also exposes the Windows VLC equalizer presets (Original, Warm, Vocal, Bass, Bright), Bass Boost, Volume Lift and the optional VLC spatializer filter. Mixer choices are saved locally. See [the Windows desktop notes](docs/WINDOWS-DESKTOP.md) for the build/runtime and updater details.
 
-The Windows desktop build is currently a pre-release source/build target, not a published stable desktop release. CI artifacts are not code-signed with a trusted Windows Authenticode certificate yet; do not describe them as SmartScreen-trusted or publisher-verified.
+The Windows installer is attached to the combined GitHub Release as a direct `.exe` file. The ZIP generated internally by GitHub Actions is only temporary artifact transport and is not the public download. The installer is not signed with a publicly trusted Windows Authenticode certificate yet, so SmartScreen may show an unknown-publisher warning.
 
 ## Privacy and service limitations
 
