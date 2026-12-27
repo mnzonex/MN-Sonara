@@ -66,6 +66,7 @@ compose.desktop {
             vendor = "MN ZONEX Dev"
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             windows {
+                iconFile.set(project.file("src/main/resources/branding/sonara.ico"))
                 perUserInstall = true
                 menu = true
                 menuGroup = "MN Sonara"

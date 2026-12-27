@@ -64,6 +64,8 @@ data class DesktopUiState(
     val queueIndex: Int = -1,
     val currentTrack: Track? = null,
     val isPlaying: Boolean = false,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val volume: Float = 0.78f,
@@ -322,10 +324,29 @@ class DesktopAppModel {
         }
     }
 
+    fun toggleShuffle() {
+        _state.update { it.copy(shuffleEnabled = !it.shuffleEnabled) }
+    }
+
+    fun cycleRepeatMode() {
+        _state.update { it.copy(repeatMode = (it.repeatMode + 1) % 3) }
+    }
+
     fun next() {
         val state = _state.value
-        val index = state.queueIndex + 1
-        if (index in state.queue.indices) play(state.queue[index], state.queue)
+        val current = state.queueIndex
+        if (state.repeatMode == 1 && state.currentTrack != null) {
+            play(state.currentTrack, state.queue)
+            return
+        }
+        val target = when {
+            state.queue.isEmpty() -> -1
+            state.shuffleEnabled && state.queue.size > 1 -> state.queue.indices.filter { it != current }.randomOrNull() ?: -1
+            current + 1 in state.queue.indices -> current + 1
+            state.repeatMode == 2 -> 0
+            else -> -1
+        }
+        if (target in state.queue.indices) play(state.queue[target], state.queue)
     }
 
     fun previous() {
