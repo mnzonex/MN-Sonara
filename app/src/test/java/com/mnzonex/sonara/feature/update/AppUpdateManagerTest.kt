@@ -50,6 +50,11 @@ class AppUpdateManagerTest {
             "browser_download_url": "https://github.com/mnzonex/MN-Sonara/releases/download/$tag/MN-Sonara-Android.apk",
             "size": 1234567,
             "digest": "sha256:0123456789abcdef"
+          }, {
+            "name": "MN-Sonara-Windows-x64.exe",
+            "browser_download_url": "https://github.com/mnzonex/MN-Sonara/releases/download/$tag/MN-Sonara-Windows-x64.exe",
+            "size": 10485760,
+            "digest": "sha256:abcdef0123456789"
           }]
         }
     """.trimIndent()
