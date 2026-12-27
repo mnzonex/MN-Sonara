@@ -751,7 +751,8 @@ private fun YouTubeMusicItemRow(
                 sourceUri = null,
                 description = item.title + " artwork",
                 modifier = Modifier.fillMaxSize(),
-                shape = if (isArtist) CircleShape else RoundedCornerShape(11.dp)
+                shape = if (isArtist) CircleShape else RoundedCornerShape(11.dp),
+                localMaxDimension = 256
             )
         }
         Column(

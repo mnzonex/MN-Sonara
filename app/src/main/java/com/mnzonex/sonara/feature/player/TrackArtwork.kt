@@ -43,11 +43,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 
+// Keep embedded/content artwork decoding from saturating low-end CPUs during fast list scrolls.
+private val localArtworkDispatcher = Dispatchers.IO.limitedParallelism(2)
+
 private val localArtworkCache = object : LruCache<String, ImageBitmap>(16 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap): Int =
         ((value.width.toLong() * value.height.toLong() * 4L) / 1024L)
             .toInt()
             .coerceAtLeast(1)
+}
+
+// Remember tracks that have no embedded/content artwork. Without a negative cache,
+// every time a lazy-list row is disposed and rebound MediaMetadataRetriever is opened again.
+private val missingArtworkCache = object : LruCache<String, Unit>(512) {
+    override fun sizeOf(key: String, value: Unit): Int = 1
 }
 
 private val googleArtworkSizeSuffix = Regex("""=w\d+-h\d+.*$""")
@@ -215,7 +224,8 @@ fun TrackArtwork(
     description: String = "Album artwork",
     shape: Shape = MaterialTheme.shapes.medium,
     contentScale: ContentScale = ContentScale.Crop,
-    remoteMaxDimension: Int? = null
+    remoteMaxDimension: Int? = null,
+    localMaxDimension: Int? = null
 ) {
     val context = LocalContext.current
     val isRemoteArtwork = artworkUri?.startsWith("https://", true) == true ||
@@ -246,9 +256,10 @@ fun TrackArtwork(
 
     var artwork by remember(artworkUri, sourceUri) { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(artworkUri, sourceUri) {
-        artwork = withContext(Dispatchers.IO) {
-            loadArtwork(context, artworkUri, sourceUri)
+    val decodeMaxDimension = (localMaxDimension ?: 768).coerceIn(96, 1536)
+    LaunchedEffect(artworkUri, sourceUri, decodeMaxDimension) {
+        artwork = withContext(localArtworkDispatcher) {
+            loadArtwork(context, artworkUri, sourceUri, decodeMaxDimension)
         }
     }
 
@@ -272,25 +283,59 @@ fun TrackArtwork(
 private fun loadArtwork(
     context: Context,
     artworkUri: String?,
-    sourceUri: String?
+    sourceUri: String?,
+    maxDimension: Int = 768
 ): ImageBitmap? {
-    val cacheKey = listOf(artworkUri.orEmpty(), sourceUri.orEmpty()).joinToString("|")
-        .takeIf(String::isNotBlank)
-    cacheKey?.let { localArtworkCache.get(it)?.let { cached -> return cached } }
-
-    val decoded = artworkUri?.takeIf(String::isNotBlank)?.let { uri ->
-        decodeContentArtwork(context, uri)
-    } ?: sourceUri?.takeIf(String::isNotBlank)?.let { uri ->
-        decodeEmbeddedArtwork(context, uri)
+    val targetDimension = maxDimension.coerceIn(96, 1536)
+    // Keep separately decoded thumbnail and player-cover variants from reusing the wrong size.
+    val hasArtworkSource = !artworkUri.isNullOrBlank() || !sourceUri.isNullOrBlank()
+    val cacheKey = if (hasArtworkSource) {
+        listOf(artworkUri.orEmpty(), sourceUri.orEmpty(), targetDimension.toString())
+            .joinToString("|")
+    } else {
+        null
+    }
+    // A missing-art result is independent of requested bitmap size, unlike a decoded image.
+    val missingCacheKey = if (hasArtworkSource) {
+        listOf(artworkUri.orEmpty(), sourceUri.orEmpty()).joinToString("|")
+    } else {
+        null
+    }
+    cacheKey?.let { key ->
+        localArtworkCache.get(key)?.let { cached -> return cached }
+    }
+    missingCacheKey?.let { key ->
+        if (missingArtworkCache.get(key) != null) return null
     }
 
-    if (decoded != null && cacheKey != null) {
-        localArtworkCache.put(cacheKey, decoded)
+    val decodedFromContent = artworkUri?.takeIf(String::isNotBlank)?.let { uri ->
+        decodeContentArtwork(context, uri, targetDimension)
+    }
+    val embeddedResult = if (decodedFromContent == null) {
+        sourceUri?.takeIf(String::isNotBlank)?.let { uri ->
+            decodeEmbeddedArtwork(context, uri, targetDimension)
+        }
+    } else {
+        null
+    }
+    val decoded = decodedFromContent ?: embeddedResult?.bitmap
+
+    if (decoded != null) {
+        missingCacheKey?.let(missingArtworkCache::remove)
+        cacheKey?.let { localArtworkCache.put(it, decoded) }
+    } else if (embeddedResult?.confirmedMissing == true) {
+        // Cache only a confirmed "no embedded picture" result. Transient content-URI,
+        // permission and I/O failures must be retried on the next bind. This key is size-free.
+        missingCacheKey?.let { missingArtworkCache.put(it, Unit) }
     }
     return decoded
 }
 
-private fun decodeContentArtwork(context: Context, artworkUri: String): ImageBitmap? {
+private fun decodeContentArtwork(
+    context: Context,
+    artworkUri: String,
+    maxDimension: Int
+): ImageBitmap? {
     val uri = runCatching { android.net.Uri.parse(artworkUri) }.getOrNull() ?: return null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     val boundsRead = runCatching {
@@ -306,38 +351,62 @@ private fun decodeContentArtwork(context: Context, artworkUri: String): ImageBit
             BitmapFactory.decodeStream(
                 stream,
                 null,
-                bitmapOptions(bounds.outWidth, bounds.outHeight)
+                bitmapOptions(bounds.outWidth, bounds.outHeight, maxDimension)
             )?.asImageBitmap()
         }
     }.getOrNull()
 }
 
-private fun decodeEmbeddedArtwork(context: Context, sourceUri: String): ImageBitmap? {
-    val uri = runCatching { android.net.Uri.parse(sourceUri) }.getOrNull() ?: return null
+private data class EmbeddedArtworkResult(
+    val bitmap: ImageBitmap?,
+    val confirmedMissing: Boolean = false
+)
+
+private fun decodeEmbeddedArtwork(
+    context: Context,
+    sourceUri: String,
+    maxDimension: Int
+): EmbeddedArtworkResult {
+    val uri = runCatching { android.net.Uri.parse(sourceUri) }.getOrNull()
+        ?: return EmbeddedArtworkResult(null)
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(context, uri)
-        val picture = retriever.embeddedPicture ?: return null
+        val picture = retriever.embeddedPicture
+            ?: return EmbeddedArtworkResult(bitmap = null, confirmedMissing = true)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(picture, 0, picture.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        BitmapFactory.decodeByteArray(
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return EmbeddedArtworkResult(null)
+        }
+        val decoded = BitmapFactory.decodeByteArray(
             picture,
             0,
             picture.size,
-            bitmapOptions(bounds.outWidth, bounds.outHeight)
+            bitmapOptions(bounds.outWidth, bounds.outHeight, maxDimension)
         )?.asImageBitmap()
+        EmbeddedArtworkResult(decoded)
     } catch (_: Exception) {
-        null
+        // Keep transient I/O / security failures retryable rather than caching a false miss.
+        EmbeddedArtworkResult(null)
     } finally {
         runCatching { retriever.release() }
     }
 }
 
-private fun bitmapOptions(width: Int, height: Int): BitmapFactory.Options {
+private fun bitmapOptions(
+    width: Int,
+    height: Int,
+    maxDimension: Int
+): BitmapFactory.Options {
     val longestSide = max(width, height)
+    val target = maxDimension.coerceIn(96, 1536)
     var sampleSize = 1
-    while (longestSide / sampleSize > 768 && sampleSize < 16) sampleSize *= 2
+    // BitmapFactory samples by powers of two; choose the smallest decode that stays within
+    // the display target while retaining enough pixels for high-density screens.
+    while (longestSide / sampleSize > target && sampleSize < 128) {
+        sampleSize *= 2
+    }
     return BitmapFactory.Options().apply {
         inSampleSize = sampleSize
         inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
@@ -372,7 +441,7 @@ fun rememberArtworkAccent(artworkUri: String?, sourceUri: String?): Color {
                     val result = context.imageLoader.execute(request) as? SuccessResult
                     (result?.drawable as? BitmapDrawable)?.bitmap
                 } else {
-                    loadArtwork(context, artworkUri, sourceUri)?.asAndroidBitmap()
+                    loadArtwork(context, artworkUri, sourceUri, maxDimension = 192)?.asAndroidBitmap()
                 }
                 bitmap?.let(::sampleArtworkAccent)
             }.getOrNull()

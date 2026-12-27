@@ -65,6 +65,8 @@ class LocalPlaybackController(context: Context) : PlaybackController {
     @Volatile private var playbackErrorHandler: ((Throwable) -> Unit)? = null
     @Volatile private var requestGeneration = 0L
     @Volatile private var desiredPlayWhenReady = false
+    @Volatile private var preferredShuffleEnabled: Boolean? = null
+    @Volatile private var preferredRepeatMode: Int? = null
 
     override fun connect() {
         val future = getOrCreateControllerFuture()
@@ -212,9 +214,22 @@ class LocalPlaybackController(context: Context) : PlaybackController {
         syncPlaybackState(controller)
     }
 
+    override fun configurePlaybackModes(shuffleEnabled: Boolean, repeatMode: Int) {
+        preferredShuffleEnabled = shuffleEnabled
+        preferredRepeatMode = repeatMode.takeIf { it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ONE || it == Player.REPEAT_MODE_ALL } ?: Player.REPEAT_MODE_OFF
+        val controller = attachedController
+        if (controller == null) {
+            connect()
+            return
+        }
+        controller.shuffleModeEnabled = shuffleEnabled
+        controller.repeatMode = preferredRepeatMode ?: Player.REPEAT_MODE_OFF
+        syncPlaybackState(controller)
+    }
     override fun toggleShuffle() {
         val controller = attachedController ?: return
         controller.shuffleModeEnabled = !controller.shuffleModeEnabled
+        preferredShuffleEnabled = controller.shuffleModeEnabled
         syncPlaybackState(controller)
     }
 
@@ -225,6 +240,7 @@ class LocalPlaybackController(context: Context) : PlaybackController {
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
+        preferredRepeatMode = controller.repeatMode
         syncPlaybackState(controller)
     }
 
@@ -239,6 +255,16 @@ class LocalPlaybackController(context: Context) : PlaybackController {
         }
         runCatching { controller.seekTo(bounded) }
             .onFailure { reportControlError(it) }
+        syncPlaybackState(controller)
+    }
+
+    override fun clearQueue() {
+        val controller = attachedController ?: return
+        controller.clearMediaItems()
+        cachedQueueTrackIds = emptyList()
+        cachedQueueSize = 0
+        queueSnapshotInvalidated = true
+        desiredPlayWhenReady = false
         syncPlaybackState(controller)
     }
 
@@ -341,6 +367,8 @@ class LocalPlaybackController(context: Context) : PlaybackController {
 
         attachedController = controller
         playerListener = listener
+        preferredShuffleEnabled?.let { controller.shuffleModeEnabled = it }
+        preferredRepeatMode?.let { controller.repeatMode = it }
         controller.addListener(listener)
         syncPlaybackState(controller)
     }
@@ -391,6 +419,7 @@ class LocalPlaybackController(context: Context) : PlaybackController {
                 currentIndex = player.currentMediaItemIndex,
                 queueSize = player.mediaItemCount,
                 queueTrackIds = cachedQueueTrackIds,
+                queuePlaybackOrderIds = queuePlaybackOrderIds(player),
                 errorMessage = if (player.isPlaying || player.playbackState == Player.STATE_BUFFERING) {
                     null
                 } else {
@@ -401,6 +430,24 @@ class LocalPlaybackController(context: Context) : PlaybackController {
         updateProgressLoop(player)
     }
 
+    /** Current track followed by the real Media3 next-item order (including shuffle and repeat). */
+    private fun queuePlaybackOrderIds(player: Player): List<String> {
+        val timeline = player.currentTimeline
+        val count = player.mediaItemCount
+        if (count <= 0 || timeline.isEmpty) return emptyList()
+        var index = player.currentMediaItemIndex.takeIf { it in 0 until count } ?: 0
+        val seen = BooleanArray(count)
+        val result = ArrayList<String>(count)
+        for (step in 0 until count) {
+            if (index !in 0 until count || seen[index]) break
+            seen[index] = true
+            result += player.getMediaItemAt(index).mediaId
+            val next = timeline.getNextWindowIndex(index, player.repeatMode, player.shuffleModeEnabled)
+            if (next == index || next !in 0 until count) break
+            index = next
+        }
+        return result
+    }
     private fun updateProgressLoop(player: Player) {
         if (player.isPlaying) {
             if (progressJob?.isActive != true) {
@@ -525,6 +572,8 @@ class LocalPlaybackController(context: Context) : PlaybackController {
         queueSnapshotInvalidated = true
         lastLoggedTrackId = null
         playbackErrorHandler = null
+        preferredShuffleEnabled = null
+        preferredRepeatMode = null
 
         controllerFuture?.let(MediaController::releaseFuture)
         controllerFuture = null

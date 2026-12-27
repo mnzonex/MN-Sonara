@@ -445,7 +445,8 @@ private fun HeroCard(
             description = item.title,
             modifier = Modifier.fillMaxSize(),
             shape = shape,
-            remoteMaxDimension = 512
+            remoteMaxDimension = 512,
+            localMaxDimension = 768
         )
         Box(
             Modifier.fillMaxSize().background(
@@ -535,7 +536,8 @@ private fun MusicCoverTile(
                 description = item.title,
                 modifier = Modifier.fillMaxSize(),
                 shape = shape,
-                remoteMaxDimension = 320
+                remoteMaxDimension = 320,
+                localMaxDimension = 384
             )
             if (!isArtist) {
                 Box(

@@ -1,5 +1,6 @@
 package com.mnzonex.sonara.feature.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -45,7 +46,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,12 +62,13 @@ import androidx.compose.ui.unit.sp
 import com.mnzonex.sonara.BuildConfig
 import com.mnzonex.sonara.feature.home.HomeViewModel
 import com.mnzonex.sonara.core.player.SonaraAudioEffectsController
+import com.mnzonex.sonara.feature.update.AppUpdateSettingsContent
 import kotlin.math.roundToInt
 
 private enum class SettingsPage { MAIN, ABOUT }
 
 private enum class ListeningPeriod(val label: String) {
-    TODAY("Today"),
+    TODAY("Last 24 hours"),
     THIS_MONTH("This month"),
     THIS_YEAR("This year"),
     LIFETIME("Lifetime")
@@ -81,8 +82,8 @@ fun SettingsTab(
 ) {
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
     val context = LocalContext.current
-    val state by viewModel.uiState.collectAsState()
-    val listeningStats by viewModel.listeningTimeStats.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val listeningStats by viewModel.listeningTimeStats.collectAsStateWithLifecycle()
     val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
@@ -151,7 +152,7 @@ fun SettingsTab(
                         Image(
                             painter = painterResource(R.drawable.sonara_brandmark),
                             contentDescription = "Sonara",
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
                     Column(
@@ -256,6 +257,10 @@ fun SettingsTab(
                         trailing = ">",
                         onClick = { page = SettingsPage.ABOUT }
                     )
+                }
+
+                SettingsSection("APP UPDATES") {
+                    AppUpdateSettingsContent()
                 }
 
                 Text(

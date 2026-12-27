@@ -18,6 +18,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -47,6 +48,16 @@ data class PlaybackProgress(
     val durationMs: Long = 0L
 )
 
+/** Playback fields used by playlist surfaces; deliberately excludes the 500 ms progress ticker. */
+data class PlaylistPlaybackUiState(
+    val currentTrackId: String? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val queueTrackIds: List<String> = emptyList(),
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = 0
+)
+
 class HomeViewModel(
     private val localMusicRepository: LocalMusicRepository,
     private val playbackController: PlaybackController,
@@ -57,6 +68,8 @@ class HomeViewModel(
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
     val playbackState: StateFlow<PlaybackSnapshot> = playbackController.playbackState
+    private val _activeQueueTracks = MutableStateFlow<List<Track>>(emptyList())
+    val activeQueueTracks: StateFlow<List<Track>> = _activeQueueTracks.asStateFlow()
 
     // Keep the expensive player layout stable while the 500 ms playback clock advances.
     // Only the seek bar and synchronized-lyrics leaf collect playbackProgressState.
@@ -84,6 +97,25 @@ class HomeViewModel(
         .map { TrackPlaybackState(it.currentTrackId, it.isPlaying, it.isBuffering) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TrackPlaybackState())
+
+    // Playlist cards need queue membership and playback modes, but not the changing playhead.
+    val playlistUiState: StateFlow<PlaylistPlaybackUiState> = playbackState
+        .map {
+            PlaylistPlaybackUiState(
+                currentTrackId = it.currentTrackId,
+                isPlaying = it.isPlaying,
+                isBuffering = it.isBuffering,
+                queueTrackIds = it.queueTrackIds,
+                shuffleEnabled = it.shuffleEnabled,
+                repeatMode = it.repeatMode
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            PlaylistPlaybackUiState()
+        )
 
     // The mini-player has no seek bar, so don't subscribe it to the 500 ms progress ticker either.
     val miniPlayerState: StateFlow<PlaybackSnapshot> = playbackState
@@ -124,6 +156,24 @@ class HomeViewModel(
         likedSongs + saved.filterNot { it.id == LIKED_SONGS_PLAYLIST_ID }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val playlistMemberships: StateFlow<Map<String, Set<String>>> = playlists.flatMapLatest { available ->
+        val repository = localLibraryRepository
+        val regularPlaylists = available.filterNot { it.id == LIKED_SONGS_PLAYLIST_ID }
+        if (repository == null || regularPlaylists.isEmpty()) {
+            flowOf(emptyMap())
+        } else {
+            combine(regularPlaylists.map { repository.observePlaylistTracks(it.id) }) { lists ->
+                buildMap<String, MutableSet<String>> {
+                    regularPlaylists.forEachIndexed { index, playlist ->
+                        lists[index].forEach { track ->
+                            getOrPut(track.id) { mutableSetOf() }.add(playlist.id)
+                        }
+                    }
+                }.mapValues { (_, ids) -> ids.toSet() }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     val downloadedTracks: StateFlow<List<Track>> = downloadsRepository
         ?.completedTracks
         ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -441,6 +491,7 @@ class HomeViewModel(
             track.sourceId == "youtube_music" &&
             track.playbackUri?.startsWith("sonara://ytm/") == true
         ) {
+            _activeQueueTracks.value = listOf(track)
             playExternalQueue(listOf(track), 0)
             return
         }
@@ -456,6 +507,7 @@ class HomeViewModel(
         }
 
         _uiState.update { it.copy(message = null) }
+        _activeQueueTracks.value = tracks
         lastRequestedQueue = tracks
         lastRequestedIndex = index
         playbackController.playQueue(tracks, index) { error ->
@@ -483,6 +535,7 @@ class HomeViewModel(
             return
         }
 
+        _activeQueueTracks.value = tracks
         lastRequestedQueue = tracks
         lastRequestedIndex = selectedIndex
         _uiState.update { it.copy(message = null) }
@@ -493,6 +546,27 @@ class HomeViewModel(
         }
     }
 
+    /** Apply playlist mode changes immediately when that playlist is the active player queue. */
+    fun updatePlaylistPlaybackModes(shuffle: Boolean, repeatAll: Boolean) {
+        playbackController.configurePlaybackModes(shuffle, if (repeatAll) 2 else 0)
+    }
+    /** Play a playlist as its own queue and apply the playlist's shuffle/repeat choices. */
+    fun playPlaylistQueue(tracks: List<Track>, shuffle: Boolean, repeatAll: Boolean, selectedIndex: Int = 0) {
+        if (tracks.isEmpty() || selectedIndex !in tracks.indices) return
+        resetAutoQueueContinuation()
+        val targetRepeatMode = if (repeatAll) 2 else 0
+        playbackController.configurePlaybackModes(shuffle, targetRepeatMode)
+        _activeQueueTracks.value = tracks
+        lastRequestedQueue = tracks
+        lastRequestedIndex = selectedIndex
+        _uiState.update { it.copy(message = null) }
+        playbackController.playQueue(tracks, selectedIndex) { error ->
+            _uiState.update { state ->
+                state.copy(message = error.message?.takeIf(String::isNotBlank)
+                    ?: "This playlist could not be played.")
+            }
+        }
+    }
     /** The row's action button toggles the selected item instead of restarting it. */
     fun togglePlayback(track: Track) {
         val current = playbackController.playbackState.value
@@ -502,6 +576,25 @@ class HomeViewModel(
             // A failed item is rebuilt as a fresh queue rather than toggling a dead player.
             play(track)
         }
+    }
+
+    fun playQueueTracks(tracks: List<Track>, selectedIndex: Int) {
+        if (tracks.isEmpty() || selectedIndex !in tracks.indices) return
+        resetAutoQueueContinuation()
+        _activeQueueTracks.value = tracks
+        lastRequestedQueue = tracks
+        lastRequestedIndex = selectedIndex
+        playbackController.playQueue(tracks, selectedIndex) { error ->
+            _uiState.update { it.copy(message = error.message ?: "This queue item could not be played.") }
+        }
+    }
+
+    fun clearPlaybackQueue() {
+        resetAutoQueueContinuation()
+        _activeQueueTracks.value = emptyList()
+        lastRequestedQueue = emptyList()
+        lastRequestedIndex = 0
+        playbackController.clearQueue()
     }
 
     fun toggleCurrentPlayback() {

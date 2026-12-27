@@ -1,6 +1,15 @@
 package com.mnzonex.sonara.feature.player.lyrics
 
 /*
+ * Provider adapters and TTML/LRC parsing adapted from Hidara for Android by NiMAA (FlinnZee):
+ * Upstream project by NiMAA (FlinnZee): https://github.com/FlinnZee/hidara-android
+ * Source snapshot: https://github.com/Shan-droid770/hidara-android/tree/55e74a98720c69905635fa1288e85aea6a91d95b
+ * Modified for MN Sonara by MN ZONEX Dev, 2026-12-14.
+ * Sonara modifications copyright (C) 2026 MN ZONEX Dev.
+ * Licensed under GPL-3.0-only; see the repository LICENSE and THIRD_PARTY_NOTICES.md.
+ */
+
+/*
  * The lyric sources beyond LRCLIB and YouTube Music:
  *
  *  - BetterLyrics: word-timed TTML for a song's name and length.
@@ -96,7 +105,7 @@ object LrcWriter {
  * "nough"). Translations, romanisations and backing vocals are left out.
  */
 object Ttml {
-    private val SKIPPED = setOf("x-translation", "x-roman", "x-bg")
+    private val SKIPPED = setOf("x-translation", "translation", "x-roman", "roman", "x-bg", "bg", "background")
 
     fun parse(ttml: String): List<TimedLine> {
         val doc = runCatching { builder().parse(InputSource(StringReader(ttml))) }.getOrNull() ?: return emptyList()
@@ -160,6 +169,7 @@ object Ttml {
     }
 
     private fun readLine(p: Element): TimedLine? {
+        if (p.named("role")?.lowercase() in SKIPPED) return null
         val words = Words()
         walk(p, words)
         words.close()
@@ -177,7 +187,7 @@ object Ttml {
         var child = node.firstChild
         while (child != null) {
             if (child is Element) {
-                if (child.named("role") !in SKIPPED) {
+                if (child.named("role")?.lowercase() !in SKIPPED) {
                     val from = child.named("begin")?.let(::time)
                     val to = child.named("end")?.let(::time)
                     if (from != null && to != null && !hasTimedInside(child)) {

@@ -23,8 +23,8 @@ android {
         applicationId = "com.mnzonex.sonara"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 11
+        versionName = "0.1.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -43,7 +43,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".debugtest"
             versionNameSuffix = "-debug"
         }
         // Release-optimized, profileable build for real-device performance testing.
@@ -62,6 +62,18 @@ android {
                 "proguard-rules.pro"
             )
             testProguardFiles("proguard-rules.pro")
+            matchingFallbacks += listOf("release", "debug")
+        }
+        // Macrobenchmark target is a separate install so instrumentation cleanup can never
+        // uninstall the user's everyday Perf app or touch its private Room/files data.
+        create("benchmark") {
+            initWith(getByName("perf"))
+            applicationIdSuffix = ".benchmark"
+            versionNameSuffix = "-benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             matchingFallbacks += listOf("release", "debug")
         }
         release {
@@ -113,6 +125,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
@@ -137,6 +150,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation("org.json:json:20240303")
 
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.espresso.core)

@@ -13,6 +13,9 @@ interface LyricsCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entry: LyricsCacheEntity)
 
+    @Query("DELETE FROM lyrics_cache WHERE source != 'youtube'")
+    suspend fun clearFallbackLyrics()
+
     @Query("UPDATE lyrics_cache SET offsetMs = :offsetMs WHERE trackId = :trackId")
     suspend fun setOffset(trackId: String, offsetMs: Long)
 

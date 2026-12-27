@@ -1,5 +1,6 @@
-﻿package com.mnzonex.sonara.feature.navigation
+package com.mnzonex.sonara.feature.navigation
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import android.app.Activity
 import android.os.SystemClock
@@ -60,7 +61,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.draw.clip
@@ -170,9 +170,9 @@ fun SonaraAppShell(
             if (lastRootBackPressedAt == pressedAt) lastRootBackPressedAt = 0L
         }
     }
-    val playlists by viewModel.playlists.collectAsState()
-    val favoriteTracks by viewModel.favoriteTracks.collectAsState()
-    val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsState()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val favoriteTracks by viewModel.favoriteTracks.collectAsStateWithLifecycle()
+    val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsStateWithLifecycle()
     val savedTrackIds = remember(favoriteTracks) { favoriteTracks.mapTo(mutableSetOf()) { it.id } }
 
     var homeShelves by remember { mutableStateOf<List<Shelf>>(emptyList()) }
@@ -546,7 +546,8 @@ fun SonaraAppShell(
                     PlaybackMiniPlayerHost(
                         viewModel = viewModel,
                         onOpen = { nowPlayingOpen = true },
-                        onTogglePlayback = viewModel::toggleCurrentPlayback
+                        onTogglePlayback = viewModel::toggleCurrentPlayback,
+                        onDismiss = viewModel::clearPlaybackQueue
                     )
                     Surface(
                         modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
@@ -748,14 +749,16 @@ fun SonaraAppShell(
 private fun PlaybackMiniPlayerHost(
     viewModel: HomeViewModel,
     onOpen: () -> Unit,
-    onTogglePlayback: () -> Unit
+    onTogglePlayback: () -> Unit,
+    onDismiss: () -> Unit
 ) {
-    val playback by viewModel.miniPlayerState.collectAsState()
+    val playback by viewModel.miniPlayerState.collectAsStateWithLifecycle()
     if (playback.currentTrackId != null) {
         MiniPlayer(
             playback = playback,
             onOpen = onOpen,
-            onTogglePlayback = onTogglePlayback
+            onTogglePlayback = onTogglePlayback,
+            onDismiss = onDismiss
         )
     }
 }
@@ -768,13 +771,17 @@ private fun NowPlayingHost(
     onDismiss: () -> Unit,
     onPlayYouTubeQueue: (songs: List<com.mnzonex.sonara.source.youtube.model.Song>, index: Int) -> Unit
 ) {
-    val playback by viewModel.nowPlayingState.collectAsState()
-    val playlists by viewModel.playlists.collectAsState()
-    val favoriteTracks by viewModel.favoriteTracks.collectAsState()
+    val playback by viewModel.nowPlayingState.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val favoriteTracks by viewModel.favoriteTracks.collectAsStateWithLifecycle()
+    val favoriteTrackIds = remember(favoriteTracks) {
+        favoriteTracks.mapTo(HashSet(favoriteTracks.size)) { it.id }
+    }
+    val queueTracks by viewModel.activeQueueTracks.collectAsStateWithLifecycle()
     val downloadFlow = remember(playback.currentTrackId) {
         viewModel.observeDownload(playback.currentTrackId.orEmpty())
     }
-    val downloadState by downloadFlow.collectAsState(initial = null)
+    val downloadState by downloadFlow.collectAsStateWithLifecycle(initialValue = null)
     if (playback.currentTrackId != null) {
         NowPlayingScreen(
             playback = playback,
@@ -798,7 +805,9 @@ private fun NowPlayingHost(
                 }
             },
             onPlayYouTubeQueue = onPlayYouTubeQueue,
-            isFavorite = favoriteTracks.any { it.id == playback.currentTrackId },
+            queueTracks = queueTracks,
+            onPlayQueueTracks = viewModel::playQueueTracks,
+            isFavorite = playback.currentTrackId in favoriteTrackIds,
             downloadState = downloadState,
             onToggleFavorite = viewModel::toggleCurrentFavorite,
             onDownload = viewModel::downloadCurrentTrack,

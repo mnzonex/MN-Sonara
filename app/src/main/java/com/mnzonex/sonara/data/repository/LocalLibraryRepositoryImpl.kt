@@ -92,12 +92,7 @@ class LocalLibraryRepositoryImpl(
         while (true) {
             val now = clock()
             val calendar = Calendar.getInstance().apply { timeInMillis = now }
-            val dayStart = (calendar.clone() as Calendar).apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
+            val last24HoursStart = now - 24L * 60L * 60L * 1000L
             val monthStart = (calendar.clone() as Calendar).apply {
                 set(Calendar.DAY_OF_MONTH, 1)
                 set(Calendar.HOUR_OF_DAY, 0)
@@ -113,7 +108,7 @@ class LocalLibraryRepositoryImpl(
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
 
-            val today = dao.getListeningDuration(dayStart, now + 1L)
+            val today = dao.getListeningDuration(last24HoursStart, now + 1L)
             val month = dao.getListeningDuration(monthStart, now + 1L)
             val year = dao.getListeningDuration(yearStart, now + 1L)
             val lifetime = dao.getListeningDuration(0L, now + 1L)

@@ -1,5 +1,6 @@
 package com.mnzonex.sonara
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
@@ -8,16 +9,21 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -28,6 +34,11 @@ import com.mnzonex.sonara.feature.home.HomeViewModel
 import com.mnzonex.sonara.feature.home.HomeViewModelFactory
 import com.mnzonex.sonara.feature.navigation.SonaraAppShell
 import com.mnzonex.sonara.feature.onboarding.WelcomeFlow
+import com.mnzonex.sonara.feature.update.AppUpdateInfo
+import com.mnzonex.sonara.feature.update.AppUpdateManager
+import com.mnzonex.sonara.feature.update.InstallerResult
+import com.mnzonex.sonara.feature.update.UpdateCheckResult
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,7 +72,7 @@ class MainActivity : ComponentActivity() {
             }
             // The application builds its container on Dispatchers.IO and publishes it
             // once ready. Collecting this state keeps database/client construction off the UI thread.
-            val appContainer by (application as SonaraApplication).containerState.collectAsState()
+            val appContainer by (application as SonaraApplication).containerState.collectAsStateWithLifecycle()
 
             SonaraTheme(darkTheme = darkTheme) {
                 SideEffect {
@@ -101,7 +112,81 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
+                AutoUpdatePrompt(enabled = container != null && welcomeComplete)
             }
         }
+    }
+}
+
+@Composable
+private fun AutoUpdatePrompt(enabled: Boolean) {
+    val context = LocalContext.current
+    val updater = remember(context) { AppUpdateManager(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var downloadBusy by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf("") }
+
+    LaunchedEffect(enabled, BuildConfig.APPLICATION_ID) {
+        if (!enabled || BuildConfig.APPLICATION_ID != "com.mnzonex.sonara") return@LaunchedEffect
+        val preferences = context.getSharedPreferences("sonara_update_checks", 0)
+        val now = System.currentTimeMillis()
+        val lastCheck = preferences.getLong("last_check", 0L)
+        if (now - lastCheck < 24L * 60L * 60L * 1000L) return@LaunchedEffect
+
+        when (val result = updater.checkForUpdate()) {
+            is UpdateCheckResult.Available -> {
+                preferences.edit().putLong("last_check", now).apply()
+                availableUpdate = result.update
+            }
+            UpdateCheckResult.UpToDate -> preferences.edit().putLong("last_check", now).apply()
+            is UpdateCheckResult.Failed -> {
+                // Avoid repeated requests on every launch during an outage or before the first release.
+                preferences.edit().putLong("last_check", now - 18L * 60L * 60L * 1000L).apply()
+            }
+        }
+    }
+
+    availableUpdate?.let { update ->
+        AlertDialog(
+            onDismissRequest = { availableUpdate = null },
+            title = { Text("MN Sonara update") },
+            text = {
+                Text(
+                    "Version " + update.versionName + " is available.\n\n" +
+                        update.notes.take(600) +
+                        if (statusMessage.isNotBlank()) "\n\n" + statusMessage else ""
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !downloadBusy,
+                    onClick = {
+                        scope.launch {
+                            downloadBusy = true
+                            statusMessage = "Downloading the signed update…"
+                            runCatching { updater.downloadApk(update) }
+                                .onSuccess { apk ->
+                                    statusMessage = when (updater.launchInstaller(apk)) {
+                                        InstallerResult.STARTED -> "Opening Android's installer…"
+                                        InstallerResult.PERMISSION_REQUIRED ->
+                                            "Allow Sonara to install apps in Android settings, then tap Install again."
+                                        InstallerResult.FAILED -> "Could not open Android's installer."
+                                    }
+                                }
+                                .onFailure {
+                                    statusMessage = it.message ?: "The update could not be downloaded."
+                                }
+                            downloadBusy = false
+                        }
+                    }
+                ) {
+                    Text(if (downloadBusy) "Downloading…" else "Download & install")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { availableUpdate = null }) { Text("Later") }
+            }
+        )
     }
 }

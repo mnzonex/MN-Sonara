@@ -1,0 +1,12 @@
+MN Sonara — copyright and source notices
+===========================================
+
+Copyright (C) 2026 MN ZONEX Dev.
+
+This notice identifies the original Sonara application code, documentation, build configuration and Sonara-authored resources. Third-party source and assets remain the property of their respective copyright holders and keep the licenses and notices listed in THIRD_PARTY_NOTICES.md.
+
+MN Sonara is distributed as a combined work under GNU General Public License v3.0 only (GPL-3.0-only). See LICENSE.
+
+Portions adapted from Hidara for Android by NiMAA (FlinnZee) are identified in the source files and are distributed under the applicable GPL-3.0 terms. NewPipe Extractor is a GPL-3.0 dependency. Selected Phosphor icon vectors remain under the MIT license with their attribution notices.
+
+No ownership of third-party project names, logos, trademarks or services is claimed.

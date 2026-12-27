@@ -1,6 +1,10 @@
 /*
- * Adapted from Hidara for Android (https://github.com/FlinnZee/hidara-android).
- * Modified for MN Sonara. Licensed under GPL-3.0-only; see repository LICENSE and THIRD_PARTY_NOTICES.md.
+ * Adapted from Hidara for Android by NiMAA (FlinnZee):
+ * Upstream project by NiMAA (FlinnZee): https://github.com/FlinnZee/hidara-android
+ * Source snapshot: https://github.com/Shan-droid770/hidara-android/tree/fe91906652371a09a988582a0d86f496f0b85e19
+ * Modified for MN Sonara by MN ZONEX Dev, 2026-12-14.
+ * Sonara modifications copyright (C) 2026 MN ZONEX Dev.
+ * Licensed under GPL-3.0-only; see the repository LICENSE and THIRD_PARTY_NOTICES.md.
  */
 package com.mnzonex.sonara.source.youtube.stream
 import com.mnzonex.sonara.source.youtube.innertube.YtmAuth
@@ -165,11 +169,11 @@ class NetworkUnavailableException(message: String, cause: Throwable? = null) :
  */
 class BotCheckException(val signedIn: Boolean, val onVpn: Boolean = false) : StreamUnavailableException(
     when {
-        onVpn -> "YouTube is blocking this VPN server. Switch to another server, or let hidara skip the VPN " +
+        onVpn -> "YouTube is blocking this VPN server. Switch to another server, or let Sonara bypass the VPN " +
             "(Split tunneling in your VPN app), then tap Retry."
         signedIn -> "YouTube wants this connection to prove it isn't a bot, even with your account. That happens a lot on " +
-            "VPNs: let hidara skip the VPN (split tunneling) or switch servers, then tap Retry."
-        else -> "YouTube wants this connection to prove it isn't a bot, which happens a lot on VPNs. Let hidara skip the " +
+            "VPNs: let Sonara bypass the VPN (split tunneling) or switch servers, then tap Retry."
+        else -> "YouTube wants this connection to prove it isn't a bot, which happens a lot on VPNs. Let Sonara bypass the " +
             "VPN (split tunneling) or switch servers, or connect your YouTube Music account."
     },
 )

@@ -41,7 +41,8 @@ class AppContainer(context: Context) {
     val lyricsRepository = LyricsRepository(
         http = youtubeMusicModule.httpClient,
         catalog = youtubeMusicCatalogProvider,
-        cache = database.lyricsCacheDao()
+        cache = database.lyricsCacheDao(),
+        cachePolicyPreferences = appContext.getSharedPreferences("sonara_lyrics_state", Context.MODE_PRIVATE)
     )
 
     fun createPlaybackController(): LocalPlaybackController =

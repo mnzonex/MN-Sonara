@@ -1,5 +1,6 @@
 package com.mnzonex.sonara.feature.playlists
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mnzonex.sonara.R
 
 import androidx.compose.foundation.background
@@ -36,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,7 +79,9 @@ fun PlaylistsTab(
     onOpenNowPlaying: () -> Unit,
     onGoToLibrary: () -> Unit
 ) {
-    val playlists by viewModel.playlists.collectAsState()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val playback by viewModel.playlistUiState.collectAsStateWithLifecycle()
+    val playlistMemberships by viewModel.playlistMemberships.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
     var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -91,10 +93,24 @@ fun PlaylistsTab(
     val tracksFlow = remember(selectedPlaylistId) {
         selectedPlaylistId?.let(viewModel::observePlaylistTracks) ?: flowOf(emptyList())
     }
-    val selectedTracks by tracksFlow.collectAsState(initial = emptyList())
+    val selectedTracks by tracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     var orderedTracks by remember(selectedPlaylistId) { mutableStateOf(emptyList<Track>()) }
     var draggingTrackId by remember(selectedPlaylistId) { mutableStateOf<String?>(null) }
     var savingOrder by remember(selectedPlaylistId) { mutableStateOf(false) }
+    var playlistShuffle by remember(selectedPlaylistId) { mutableStateOf(false) }
+    var playlistRepeat by remember(selectedPlaylistId) { mutableStateOf(true) }
+    val playlistTrackIds = remember(orderedTracks) { orderedTracks.map(Track::id).toSet() }
+    val playlistIsActive = playlistTrackIds.isNotEmpty() &&
+        playback.currentTrackId?.let { it in playlistTrackIds } == true &&
+        (playback.queueTrackIds.isEmpty() || playback.queueTrackIds.toSet().containsAll(playlistTrackIds))
+    val playlistIsPlaying = playlistIsActive && (playback.isPlaying || playback.isBuffering)
+
+    LaunchedEffect(selectedPlaylistId, playlistIsActive, playback.shuffleEnabled, playback.repeatMode) {
+        if (playlistIsActive) {
+            playlistShuffle = playback.shuffleEnabled
+            playlistRepeat = playback.repeatMode != 0
+        }
+    }
     val latestOrderedTracks = rememberUpdatedState(orderedTracks)
     val coroutineScope = rememberCoroutineScope()
     val reorderStepPx = with(LocalDensity.current) { 68.dp.toPx() }
@@ -270,34 +286,82 @@ fun PlaylistsTab(
                                 fontSize = 12.sp
                             )
                             if (selectedTracks.isNotEmpty()) {
-                                Surface(
-                                    onClick = {
-                                        viewModel.play(orderedTracks.first())
-                                        onOpenNowPlaying()
-                                    },
-                                    modifier = Modifier.size(48.dp),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shadowElevation = 3.dp
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            painterResource(R.drawable.ph_play),
-                                            contentDescription = "Play playlist",
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(23.dp)
-                                        )
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Surface(
+                                            onClick = {
+                                                val nextShuffle = !playlistShuffle
+                                                playlistShuffle = nextShuffle
+                                                if (playlistIsActive) viewModel.updatePlaylistPlaybackModes(nextShuffle, playlistRepeat)
+                                            },
+                                            modifier = Modifier.size(46.dp).semantics { contentDescription = if (playlistShuffle) "Shuffle on" else "Shuffle off" },
+                                            shape = CircleShape,
+                                            color = if (playlistShuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                            border = BorderStroke(1.dp, if (playlistShuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(painterResource(R.drawable.ph_shuffle), null, tint = if (playlistShuffle) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+                                        Text(if (playlistShuffle) "SHUFFLE ON" else "SHUFFLE", color = if (playlistShuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.45.sp)
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            if (playlistIsActive) {
+                                                viewModel.toggleCurrentPlayback()
+                                            } else {
+                                                viewModel.playPlaylistQueue(orderedTracks, playlistShuffle, playlistRepeat)
+                                                onOpenNowPlaying()
+                                            }
+                                        },
+                                        modifier = Modifier.size(56.dp).semantics { contentDescription = if (playlistIsPlaying) "Pause playlist" else "Play playlist" },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shadowElevation = 5.dp,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.22f))
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                painterResource(if (playlistIsPlaying) R.drawable.ph_pause else R.drawable.ph_play),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(if (playlistIsPlaying) 24.dp else 27.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Surface(
+                                            onClick = {
+                                                val nextRepeat = !playlistRepeat
+                                                playlistRepeat = nextRepeat
+                                                if (playlistIsActive) viewModel.updatePlaylistPlaybackModes(playlistShuffle, nextRepeat)
+                                            },
+                                            modifier = Modifier.size(46.dp).semantics { contentDescription = if (playlistRepeat) "Repeat on" else "Repeat off" },
+                                            shape = CircleShape,
+                                            color = if (playlistRepeat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                            border = BorderStroke(1.dp, if (playlistRepeat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(painterResource(R.drawable.ph_repeat), null, tint = if (playlistRepeat) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+                                        Text(if (playlistRepeat) "REPEAT ON" else "REPEAT", color = if (playlistRepeat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.45.sp)
                                     }
                                 }
                             }
                         }
                     }
                     items(orderedTracks, key = { it.id }) { track ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.animateItem(), verticalAlignment = Alignment.CenterVertically) {
                             TrackRow(
                                 modifier = Modifier.weight(1f),
                                 track = track,
                                 playlists = playlists,
+                                playlistMemberships = playlistMemberships[track.id].orEmpty(),
+                                onRemoveFromAnyPlaylist = { viewModel.removeFromPlaylist(it, track.id) },
                                 removeFromPlaylistId = selectedPlaylistId,
                                 onFavorite = { viewModel.toggleFavorite(track) },
                                 onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
@@ -307,7 +371,8 @@ fun PlaylistsTab(
                                     }
                                 },
                                 onOpen = {
-                                    viewModel.play(track)
+                                    val index = orderedTracks.indexOfFirst { it.id == track.id }
+                                    if (index >= 0) viewModel.playPlaylistQueue(orderedTracks, playlistShuffle, playlistRepeat, index)
                                     onOpenNowPlaying()
                                 }
                             )
@@ -406,6 +471,9 @@ fun PlaylistsTab(
             },
             confirmButton = {
                 TextButton(
+                    modifier = Modifier.semantics {
+                        contentDescription = "Confirm create playlist"
+                    },
                     enabled = nameDraft.isNotBlank(),
                     onClick = {
                         viewModel.createPlaylist(nameDraft) {
@@ -471,15 +539,24 @@ private fun PlaylistCover(
     modifier: Modifier = Modifier
 ) {
     val trackFlow = remember(playlist.id) { viewModel.observePlaylistTracks(playlist.id) }
-    val tracks by trackFlow.collectAsState(initial = emptyList())
-    val first = tracks.firstOrNull()
+    val tracks by trackFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    PlaylistCover(playlist, tracks.firstOrNull(), modifier)
+}
+
+@Composable
+private fun PlaylistCover(
+    playlist: MusicPlaylist,
+    firstTrack: Track?,
+    modifier: Modifier = Modifier
+) {
     TrackArtwork(
-        artworkUri = first?.artworkUri,
-        sourceUri = first?.playbackUri,
+        artworkUri = firstTrack?.artworkUri,
+        sourceUri = firstTrack?.playbackUri,
         description = "Cover art for ${playlist.name}",
         modifier = modifier,
         shape = RoundedCornerShape(15.dp),
-        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        localMaxDimension = 512
     )
 }
 
@@ -492,6 +569,14 @@ private fun PlaylistGridCard(
     onDelete: () -> Unit
 ) {
     var expanded by remember(playlist.id) { mutableStateOf(false) }
+    val playlistTracksFlow = remember(playlist.id) { viewModel.observePlaylistTracks(playlist.id) }
+    val playlistTracks by playlistTracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val playback by viewModel.playlistUiState.collectAsStateWithLifecycle()
+    val playlistTrackIds = remember(playlistTracks) { playlistTracks.map(Track::id).toSet() }
+    val playlistIsActive = playlistTrackIds.isNotEmpty() &&
+        playback.currentTrackId?.let { it in playlistTrackIds } == true &&
+        (playback.queueTrackIds.isEmpty() || playback.queueTrackIds.toSet().containsAll(playlistTrackIds))
+    val playlistIsPlaying = playlistIsActive && (playback.isPlaying || playback.isBuffering)
     Column(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -499,7 +584,11 @@ private fun PlaylistGridCard(
         Box(
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(21.dp))
         ) {
-            PlaylistCover(playlist = playlist, viewModel = viewModel, modifier = Modifier.fillMaxSize())
+            PlaylistCover(
+                playlist = playlist,
+                firstTrack = playlistTracks.firstOrNull(),
+                modifier = Modifier.fillMaxSize()
+            )
             Box(
                 Modifier.fillMaxSize().background(
                     androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -508,11 +597,23 @@ private fun PlaylistGridCard(
                 )
             )
             GradientCircleButton(
-                onClick = onOpen,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                onClick = {
+                    when {
+                        playlistTracks.isEmpty() -> onOpen()
+                        playlistIsActive -> viewModel.toggleCurrentPlayback()
+                        else -> viewModel.playPlaylistQueue(playlistTracks, shuffle = false, repeatAll = true)
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
+                    .semantics { contentDescription = if (playlistIsPlaying) "Pause ${playlist.name}" else "Play ${playlist.name}" },
                 size = 42.dp
             ) {
-                SonaraGlyph("play", Color.White, 19.dp)
+                Icon(
+                    painterResource(if (playlistIsPlaying) R.drawable.ph_pause else R.drawable.ph_play),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp)
+                )
             }
             if (playlist.id != HomeViewModel.LIKED_SONGS_PLAYLIST_ID) {
                 Box(Modifier.align(Alignment.TopEnd).padding(5.dp)) {
@@ -548,8 +649,13 @@ private fun PlaylistGridCard(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            if (playlist.id == HomeViewModel.LIKED_SONGS_PLAYLIST_ID) "Your saved favourites" else "Personal playlist",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            when {
+                playlistIsPlaying -> "Now playing"
+                playlistIsActive -> "Paused"
+                playlist.id == HomeViewModel.LIKED_SONGS_PLAYLIST_ID -> "Your saved favourites"
+                else -> "Personal playlist"
+            },
+            color = if (playlistIsActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             maxLines = 1
         )
@@ -565,7 +671,7 @@ private fun PlaylistLine(
     onDelete: () -> Unit
 ) {
     var expanded by remember(playlist.id) { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth()) {
+Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically

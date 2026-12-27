@@ -1,5 +1,6 @@
 package com.mnzonex.sonara.feature.home
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -51,7 +52,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,7 +125,7 @@ fun LibraryScreen(
     viewModel: HomeViewModel,
     onOpenNowPlaying: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var selectedSection by remember { mutableStateOf(LibrarySection.SONGS) }
@@ -156,22 +156,32 @@ fun LibraryScreen(
         }
     }
 
-    val favoriteTracks by viewModel.favoriteTracks.collectAsState()
-    val downloadedTracks by viewModel.downloadedTracks.collectAsState()
-    val downloadRecords by viewModel.downloadRecords.collectAsState()
-    val activeDownloadRecords = downloadRecords.filter { it.state != DownloadEntity.COMPLETE }
-    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsState()
-    val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsState()
-    val playlists by viewModel.playlists.collectAsState()
+    val favoriteTracks by viewModel.favoriteTracks.collectAsStateWithLifecycle()
+    val downloadedTracks by viewModel.downloadedTracks.collectAsStateWithLifecycle()
+    val downloadRecords by viewModel.downloadRecords.collectAsStateWithLifecycle()
+    val activeDownloadRecords = remember(downloadRecords) {
+        downloadRecords.filter { it.state != DownloadEntity.COMPLETE }
+    }
+    val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
+    val mostPlayedTracks by viewModel.mostPlayedTracks.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val playlistMemberships by viewModel.playlistMemberships.collectAsStateWithLifecycle()
     val playlistTracksFlow = remember(selectedPlaylistId) {
         selectedPlaylistId?.let(viewModel::observePlaylistTracks) ?: flowOf(emptyList())
     }
-    val selectedPlaylistTracks by playlistTracksFlow.collectAsState(initial = emptyList())
+    val selectedPlaylistTracks by playlistTracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val visibleTracks = if (state.hasAudioAccess) state.tracks else emptyList()
-    val visibleFavoriteTracks = favoriteTracks.filter { !it.isLocal || state.hasAudioAccess }
+    val visibleFavoriteTracks = remember(favoriteTracks, state.hasAudioAccess) {
+        favoriteTracks.filter { !it.isLocal || state.hasAudioAccess }
+    }
+    val favoriteTrackIds = remember(visibleFavoriteTracks) {
+        visibleFavoriteTracks.mapTo(HashSet(visibleFavoriteTracks.size)) { it.id }
+    }
     // Online favorites belong to Sonara's own Library and do not depend on MediaStore access.
-    val savedOnlineTracks = visibleFavoriteTracks.filterNot(Track::isLocal)
+    val savedOnlineTracks = remember(visibleFavoriteTracks) {
+        visibleFavoriteTracks.filterNot(Track::isLocal)
+    }
     val hasLibraryContent = visibleTracks.isNotEmpty() ||
         savedOnlineTracks.isNotEmpty() || downloadedTracks.isNotEmpty()
 
@@ -512,26 +522,51 @@ fun LibraryScreen(
                 }
 
                 else -> {
-                    val sectionTracks = when (selectedSection) {
-                        LibrarySection.FAVORITES -> visibleFavoriteTracks
-                        LibrarySection.DOWNLOADED -> downloadedTracks
-                        LibrarySection.RECENT -> recentlyPlayedTracks
-                        LibrarySection.MOST_PLAYED -> mostPlayedTracks
-                        LibrarySection.RECENTLY_ADDED -> visibleTracks.sortedByDescending { it.dateAddedSeconds }
-                        else -> searchedTracks
-                    }.filter { track ->
-                        normalizedQuery.isBlank() ||
-                            track.title.contains(normalizedQuery, ignoreCase = true) ||
-                            track.artist.contains(normalizedQuery, ignoreCase = true) ||
-                            track.album.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
-                            track.folderName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
-                            track.fileName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
-                            track.genre.orEmpty().contains(normalizedQuery, ignoreCase = true)
-                    }.sortedForLibrary(librarySort).map { track ->
-                        if (track.isLocal) track
-                        else track.copy(isFavorite = visibleFavoriteTracks.any { it.id == track.id })
+                    val sectionTracks = remember(
+                        selectedSection,
+                        searchedTracks,
+                        visibleFavoriteTracks,
+                        downloadedTracks,
+                        recentlyPlayedTracks,
+                        mostPlayedTracks,
+                        visibleTracks,
+                        normalizedQuery,
+                        librarySort,
+                        favoriteTrackIds
+                    ) {
+                        val sourceTracks = when (selectedSection) {
+                            LibrarySection.FAVORITES -> visibleFavoriteTracks
+                            LibrarySection.DOWNLOADED -> downloadedTracks
+                            LibrarySection.RECENT -> recentlyPlayedTracks
+                            LibrarySection.MOST_PLAYED -> mostPlayedTracks
+                            LibrarySection.RECENTLY_ADDED -> visibleTracks
+                                .sortedByDescending { it.dateAddedSeconds }
+                            // searchedTracks is already filtered and sorted above.
+                            else -> searchedTracks
+                        }
+                        val filteredAndSorted = if (selectedSection == LibrarySection.SONGS) {
+                            searchedTracks
+                        } else {
+                            sourceTracks.filter { track ->
+                                normalizedQuery.isBlank() ||
+                                    track.title.contains(normalizedQuery, ignoreCase = true) ||
+                                    track.artist.contains(normalizedQuery, ignoreCase = true) ||
+                                    track.album.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                                    track.folderName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                                    track.fileName.orEmpty().contains(normalizedQuery, ignoreCase = true) ||
+                                    track.genre.orEmpty().contains(normalizedQuery, ignoreCase = true)
+                            }.sortedForLibrary(librarySort)
+                        }
+                        filteredAndSorted.map { track ->
+                            if (track.isLocal) track
+                            else track.copy(isFavorite = track.id in favoriteTrackIds)
+                        }
                     }
-                    val visibleActiveDownloads = if (selectedSection == LibrarySection.DOWNLOADED) activeDownloadRecords else emptyList()
+                    val visibleActiveDownloads = if (selectedSection == LibrarySection.DOWNLOADED) {
+                        activeDownloadRecords
+                    } else {
+                        emptyList()
+                    }
                     if (sectionTracks.isEmpty() && visibleActiveDownloads.isEmpty()) {
                         LibraryEmptyMessage(
                             when (selectedSection) {
@@ -565,6 +600,8 @@ fun LibraryScreen(
                                 TrackRow(
                                     track = track,
                                     playlists = playlists,
+                                    playlistMemberships = playlistMemberships[track.id].orEmpty(),
+                                    onRemoveFromAnyPlaylist = { viewModel.removeFromPlaylist(it, track.id) },
                                     onFavorite = { viewModel.toggleFavorite(track) },
                                     onAddToPlaylist = { playlistId -> viewModel.addToPlaylist(playlistId, track) },
                                     downloaded = selectedSection == LibrarySection.DOWNLOADED,
@@ -623,6 +660,8 @@ fun LibraryScreen(
                             TrackRow(
                                 track = track,
                                 playlists = playlists,
+                                playlistMemberships = playlistMemberships[track.id].orEmpty(),
+                                onRemoveFromAnyPlaylist = { viewModel.removeFromPlaylist(it, track.id) },
                                 onFavorite = { viewModel.toggleFavorite(track) },
                                 onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
                                 onRename = {
@@ -680,6 +719,8 @@ fun LibraryScreen(
                                 TrackRow(
                                     track = track,
                                     playlists = playlists,
+                                    playlistMemberships = playlistMemberships[track.id].orEmpty(),
+                                    onRemoveFromAnyPlaylist = { viewModel.removeFromPlaylist(it, track.id) },
                                     removeFromPlaylistId = playlistId,
                                     onFavorite = { viewModel.toggleFavorite(track) },
                                     onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
@@ -691,8 +732,9 @@ fun LibraryScreen(
                                         localRenameDraft = track.title
                                     },
                                     onOpen = {
+                                        val index = selectedPlaylistTracks.indexOfFirst { it.id == track.id }
+                                        if (index >= 0) viewModel.playQueueTracks(selectedPlaylistTracks, index)
                                         selectedPlaylistId = null
-                                        viewModel.play(track)
                                         onOpenNowPlaying()
                                     },
                                 )
@@ -831,12 +873,12 @@ fun LibraryScreen(
             shape = RoundedCornerShape(24.dp),
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Remove offline song?") },
-            text = { Text("${entry.title} will be removed from Sonara downloads. Your original music file, if any, will not be touched.") },
+            text = { Text("Permanently delete the downloaded copy of ${entry.title} from this device? This removes the actual offline audio file and its cover from Sonara storage. Any original music file elsewhere is not affected.") },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.removeDownload(entry.trackId)
                     pendingDownloadRemoval = null
-                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                }) { Text("Delete permanently", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { pendingDownloadRemoval = null }) { Text("Cancel") } }
         )
@@ -848,6 +890,8 @@ fun LibraryScreen(
 internal fun TrackRow(
     track: Track,
     playlists: List<MusicPlaylist>,
+    playlistMemberships: Set<String> = emptySet(),
+    onRemoveFromAnyPlaylist: (String) -> Unit = {},
     onFavorite: () -> Unit,
     onAddToPlaylist: (String) -> Unit,
     removeFromPlaylistId: String? = null,
@@ -879,7 +923,8 @@ internal fun TrackRow(
                     artworkUri = track.artworkUri,
                     sourceUri = track.playbackUri,
                     description = "Artwork for ${track.title}",
-                    modifier = Modifier.size(46.dp)
+                    modifier = Modifier.size(46.dp),
+                    localMaxDimension = 256
                 )
                 Column(
                     modifier = Modifier
@@ -947,7 +992,7 @@ internal fun TrackRow(
                     }
                     if (removeFromPlaylistId != null) {
                         DropdownMenuItem(
-                            text = { Text("Remove from this playlist") },
+                            text = { Text("Remove from " + (playlists.firstOrNull { it.id == removeFromPlaylistId }?.name ?: "this playlist")) },
                             onClick = {
                                 actionsExpanded = false
                                 onRemoveFromPlaylist()
@@ -979,12 +1024,16 @@ internal fun TrackRow(
                             onClick = {}
                         )
                     } else {
-                        playlists.forEach { playlist ->
+                        playlists.filterNot { it.id == removeFromPlaylistId || it.id == HomeViewModel.LIKED_SONGS_PLAYLIST_ID }.forEach { playlist ->
                             DropdownMenuItem(
-                                text = { Text("Add to " + playlist.name) },
+                                text = { Text((if (playlist.id in playlistMemberships) "Remove from " else "Add to ") + playlist.name) },
                                 onClick = {
                                     actionsExpanded = false
-                                    onAddToPlaylist(playlist.id)
+                                    if (playlist.id in playlistMemberships) {
+                                        onRemoveFromAnyPlaylist(playlist.id)
+                                    } else {
+                                        onAddToPlaylist(playlist.id)
+                                    }
                                 }
                             )
                         }
@@ -1048,7 +1097,8 @@ private fun DownloadProgressRow(entry: DownloadEntity, onRemove: () -> Unit) {
                 sourceUri = entry.playbackUri,
                 description = "Artwork for ${entry.title}",
                 modifier = Modifier.size(48.dp),
-                shape = RoundedCornerShape(11.dp)
+                shape = RoundedCornerShape(11.dp),
+                localMaxDimension = 256
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(entry.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1084,7 +1134,8 @@ private fun LibraryCollectionRow(
                 artworkUri = sample?.artworkUri,
                 sourceUri = sample?.playbackUri,
                 description = collection.title + " artwork",
-                modifier = Modifier.size(52.dp)
+                modifier = Modifier.size(52.dp),
+                localMaxDimension = 288
             )
             Column(
                 modifier = Modifier
@@ -1314,9 +1365,11 @@ private fun List<Track>.sortedForLibrary(sort: LibrarySort): List<Track> = when 
 internal fun MiniPlayer(
     playback: PlaybackSnapshot,
     onOpen: () -> Unit,
-    onTogglePlayback: () -> Unit
+    onTogglePlayback: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val expandDragThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val dismissDragThresholdPx = with(LocalDensity.current) { 88.dp.toPx() }
     GlassPanel(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -1325,20 +1378,28 @@ internal fun MiniPlayer(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth()
-                .pointerInput(onOpen, expandDragThresholdPx) {
+                .pointerInput(onOpen, onDismiss, expandDragThresholdPx, dismissDragThresholdPx) {
                     var verticalDrag = 0f
+                    var horizontalDrag = 0f
                     detectDragGestures(
                         onDrag = { change, dragAmount ->
-                            if (kotlin.math.abs(dragAmount.y) > kotlin.math.abs(dragAmount.x)) {
+                            if (kotlin.math.abs(dragAmount.x) > kotlin.math.abs(dragAmount.y)) {
+                                horizontalDrag += dragAmount.x
+                                change.consume()
+                            } else {
                                 verticalDrag += dragAmount.y
                                 change.consume()
                             }
                         },
                         onDragEnd = {
-                            if (verticalDrag <= -expandDragThresholdPx) onOpen()
+                            when {
+                                horizontalDrag >= dismissDragThresholdPx -> onDismiss()
+                                verticalDrag <= -expandDragThresholdPx -> onOpen()
+                            }
                             verticalDrag = 0f
+                            horizontalDrag = 0f
                         },
-                        onDragCancel = { verticalDrag = 0f }
+                        onDragCancel = { verticalDrag = 0f; horizontalDrag = 0f }
                     )
                 }
                 .clickable(onClick = onOpen)
@@ -1349,7 +1410,8 @@ internal fun MiniPlayer(
                 artworkUri = playback.artworkUri,
                 sourceUri = playback.sourceUri,
                 description = "Current song artwork",
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(44.dp),
+                localMaxDimension = 256
             )
             Column(
                 modifier = Modifier

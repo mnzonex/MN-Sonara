@@ -233,10 +233,131 @@ class DatabaseMigrationTest {
         migrated.close()
     }
 
+    @Test
+    fun migration5To6AddsDownloadsWithoutDroppingExistingUserData() {
+        val oldDatabase = helper.createDatabase(TEST_DATABASE_V5, 5)
+        oldDatabase.execSQL(
+            """
+            INSERT INTO playlists (playlistId, name, createdAtEpochMs, updatedAtEpochMs)
+            VALUES ('playlist-v5', 'Keep playlist', 100, 200)
+            """.trimIndent()
+        )
+        oldDatabase.execSQL(
+            """
+            INSERT INTO saved_tracks (
+                trackId, title, artist, sourceId, isLocal, savedAtEpochMs
+            ) VALUES ('saved-v5', 'Saved before download migration', 'Artist', 'youtube_music', 0, 300)
+            """.trimIndent()
+        )
+        oldDatabase.execSQL(
+            """
+            INSERT INTO lyrics_cache (trackId, source, text, isSynced, fetchedAtEpochMs, offsetMs)
+            VALUES ('saved-v5', 'lrclib', '[00:01.00]Keep me', 1, 400, 0)
+            """.trimIndent()
+        )
+        oldDatabase.close()
+
+        val migrated = helper.runMigrationsAndValidate(
+            TEST_DATABASE_V5,
+            6,
+            true,
+            SonaraDatabase.MIGRATION_5_6
+        )
+
+        migrated.query("SELECT name FROM playlists WHERE playlistId = 'playlist-v5'").use { cursor ->
+            assertTrue("Existing playlists must survive the downloads migration", cursor.moveToFirst())
+            assertEquals("Keep playlist", cursor.getString(0))
+        }
+        migrated.query("SELECT title FROM saved_tracks WHERE trackId = 'saved-v5'").use { cursor ->
+            assertTrue("Saved tracks must survive the downloads migration", cursor.moveToFirst())
+            assertEquals("Saved before download migration", cursor.getString(0))
+        }
+        migrated.query("SELECT text FROM lyrics_cache WHERE trackId = 'saved-v5'").use { cursor ->
+            assertTrue("Lyrics cache must survive the downloads migration", cursor.moveToFirst())
+            assertEquals("[00:01.00]Keep me", cursor.getString(0))
+        }
+        migrated.execSQL(
+            """
+            INSERT INTO downloads (
+                trackId, title, artist, sourceId, playbackUri, state,
+                bytesDownloaded, totalBytes, updatedAtEpochMs
+            ) VALUES (
+                'download-v5', 'Offline song', 'Artist', 'youtube_music',
+                'sonara://ytm/offline-song', 'complete', 2048, 2048, 500
+            )
+            """.trimIndent()
+        )
+        migrated.query("SELECT title, state, bytesDownloaded FROM downloads WHERE trackId = 'download-v5'").use { cursor ->
+            assertTrue("Downloads table should accept migrated-version records", cursor.moveToFirst())
+            assertEquals("Offline song", cursor.getString(0))
+            assertEquals("complete", cursor.getString(1))
+            assertEquals(2048L, cursor.getLong(2))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migration6To7AddsOnlinePlayHistoryWithoutDroppingDownloadsOrLibraryData() {
+        val oldDatabase = helper.createDatabase(TEST_DATABASE_V6, 6)
+        oldDatabase.execSQL(
+            """
+            INSERT INTO playlists (playlistId, name, createdAtEpochMs, updatedAtEpochMs)
+            VALUES ('playlist-v6', 'Keep playlist', 100, 200)
+            """.trimIndent()
+        )
+        oldDatabase.execSQL(
+            """
+            INSERT INTO downloads (
+                trackId, title, artist, sourceId, playbackUri, state,
+                bytesDownloaded, totalBytes, updatedAtEpochMs
+            ) VALUES (
+                'download-v6', 'Existing download', 'Artist', 'youtube_music',
+                'sonara://ytm/existing', 'complete', 4096, 4096, 300
+            )
+            """.trimIndent()
+        )
+        oldDatabase.close()
+
+        val migrated = helper.runMigrationsAndValidate(
+            TEST_DATABASE_V6,
+            7,
+            true,
+            SonaraDatabase.MIGRATION_6_7
+        )
+
+        migrated.query("SELECT name FROM playlists WHERE playlistId = 'playlist-v6'").use { cursor ->
+            assertTrue("Existing playlists must survive the online-history migration", cursor.moveToFirst())
+            assertEquals("Keep playlist", cursor.getString(0))
+        }
+        migrated.query("SELECT title, state FROM downloads WHERE trackId = 'download-v6'").use { cursor ->
+            assertTrue("Existing downloads must survive the online-history migration", cursor.moveToFirst())
+            assertEquals("Existing download", cursor.getString(0))
+            assertEquals("complete", cursor.getString(1))
+        }
+        migrated.execSQL(
+            """
+            INSERT INTO online_play_history (
+                trackId, title, artist, sourceId, playbackUri, playCount, lastPlayedAtEpochMs
+            ) VALUES (
+                'youtube_music:history-1', 'Played song', 'Artist', 'youtube_music',
+                'sonara://ytm/history-1', 3, 600
+            )
+            """.trimIndent()
+        )
+        migrated.query("SELECT title, playCount FROM online_play_history WHERE trackId = 'youtube_music:history-1'").use { cursor ->
+            assertTrue("Online play history table should accept migrated-version records", cursor.moveToFirst())
+            assertEquals("Played song", cursor.getString(0))
+            assertEquals(3L, cursor.getLong(1))
+        }
+        migrated.close()
+    }
+
     private companion object {
         const val TEST_DATABASE = "sonara-migration-test"
         const val TEST_DATABASE_V2 = "sonara-migration-v2-test"
         const val TEST_DATABASE_V3 = "sonara-migration-v3-test"
         const val TEST_DATABASE_V4 = "sonara-migration-v4-test"
+        const val TEST_DATABASE_V5 = "sonara-migration-v5-test"
+        const val TEST_DATABASE_V6 = "sonara-migration-v6-test"
     }
 }

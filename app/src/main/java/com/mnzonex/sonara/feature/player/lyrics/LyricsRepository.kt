@@ -1,5 +1,15 @@
-﻿package com.mnzonex.sonara.feature.player.lyrics
+package com.mnzonex.sonara.feature.player.lyrics
 
+/*
+ * Provider integration and lyric parsing adapters include modifications of Hidara for Android
+ * by NiMAA (FlinnZee): https://github.com/FlinnZee/hidara-android
+ * Audited source snapshot: https://github.com/Shan-droid770/hidara-android/tree/55e74a98720c69905635fa1288e85aea6a91d95b
+ * Modified for MN Sonara by MN ZONEX Dev, 2026-12-14.
+ * Sonara modifications copyright (C) 2026 MN ZONEX Dev.
+ * Licensed under GPL-3.0-only; see the repository LICENSE and THIRD_PARTY_NOTICES.md.
+ */
+
+import android.content.SharedPreferences
 import com.mnzonex.sonara.core.database.LyricsCacheDao
 import com.mnzonex.sonara.core.database.LyricsCacheEntity
 import com.mnzonex.sonara.domain.model.Track
@@ -11,6 +21,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -23,9 +35,26 @@ import org.json.JSONObject
 class LyricsRepository(
     http: OkHttpClient,
     private val catalog: YouTubeMusicCatalogProvider,
-    private val cache: LyricsCacheDao
+    private val cache: LyricsCacheDao,
+    private val cachePolicyPreferences: SharedPreferences
 ) {
     data class Result(val lyrics: Lyrics, val offsetMs: Long)
+
+    private val cachePolicyMutex = Mutex()
+    @Volatile private var cachePolicyChecked = false
+
+    /** Clear old search-based lyrics once after exact-video priority changes. */
+    private suspend fun ensureCachePolicy() {
+        if (cachePolicyChecked) return
+        cachePolicyMutex.withLock {
+            if (cachePolicyChecked) return
+            if (cachePolicyPreferences.getInt(KEY_AUTO_LYRICS_POLICY, 0) < AUTO_LYRICS_POLICY_VERSION) {
+                cache.clearFallbackLyrics()
+                cachePolicyPreferences.edit().putInt(KEY_AUTO_LYRICS_POLICY, AUTO_LYRICS_POLICY_VERSION).commit()
+            }
+            cachePolicyChecked = true
+        }
+    }
 
     private val net = LyricsHttp(
         http,
@@ -42,6 +71,7 @@ class LyricsRepository(
         preference: LyricsSource = LyricsSource.Auto,
         refresh: Boolean = false
     ): Result {
+        ensureCachePolicy()
         val cached = cache.get(track.id)
         val now = System.currentTimeMillis()
         val cacheMatchesSource = preference == LyricsSource.Auto || cached?.source == preference.key
@@ -52,7 +82,10 @@ class LyricsRepository(
             cached.source == LyricsSource.YouTubeMusic.key && cached.isSynced -> true
             else -> now - cached.fetchedAtEpochMs < AUTO_FALLBACK_CACHE_TTL_MS
         }
-        if (!refresh && cached != null && cacheMatchesSource && cachedLyricsAreFresh) {
+        val cachedScriptMatches = cached?.text?.let { text ->
+            query(track)?.let { !LyricsLanguageMatcher.hasMismatch(it, text) } ?: true
+        } ?: true
+        if (!refresh && cached != null && cacheMatchesSource && cachedLyricsAreFresh && cachedScriptMatches) {
             return Result(toLyrics(cached, track), cached.offsetMs)
         }
 
@@ -76,28 +109,29 @@ class LyricsRepository(
         return Result(found, offset)
     }
 
-    suspend fun from(track: Track, source: LyricsSource): Lyrics =
-        if (source == LyricsSource.Auto) get(track, source, refresh = true).lyrics
-        else ask(source, track).also { found ->
-            if (found !is Lyrics.None) {
-                val previous = cache.get(track.id)
-                cache.put(
-                    LyricsCacheEntity(
-                        trackId = track.id,
-                        source = found.source,
-                        text = when (found) {
-                            is Lyrics.Synced -> found.raw
-                            is Lyrics.Plain -> found.text
-                            is Lyrics.None -> null
-                        },
-                        isSynced = found is Lyrics.Synced,
-                        fetchedAtEpochMs = System.currentTimeMillis(),
-                        offsetMs = previous?.offsetMs ?: 0L
-                    )
+    suspend fun from(track: Track, source: LyricsSource): Lyrics {
+        ensureCachePolicy()
+        if (source == LyricsSource.Auto) return get(track, source, refresh = true).lyrics
+        val found = ask(source, track)
+        if (found !is Lyrics.None) {
+            val previous = cache.get(track.id)
+            cache.put(
+                LyricsCacheEntity(
+                    trackId = track.id,
+                    source = found.source,
+                    text = when (found) {
+                        is Lyrics.Synced -> found.raw
+                        is Lyrics.Plain -> found.text
+                        is Lyrics.None -> null
+                    },
+                    isSynced = found is Lyrics.Synced,
+                    fetchedAtEpochMs = System.currentTimeMillis(),
+                    offsetMs = previous?.offsetMs ?: 0L
                 )
-            }
+            )
         }
-
+        return found
+    }
     suspend fun setOffset(trackId: String, offsetMs: Long) =
         cache.setOffset(trackId, offsetMs.coerceIn(-15_000L, 15_000L))
 
@@ -121,7 +155,7 @@ class LyricsRepository(
         try {
             for ((source, answer) in answers) {
                 val found = answer.await() ?: continue
-                if (source == preference && found !is Lyrics.None) {
+                if (isPreferredLyricsSource(source, preference) && found !is Lyrics.None) {
                     return@coroutineScope found
                 }
                 when (found) {
@@ -159,6 +193,7 @@ class LyricsRepository(
             null
         } ?: return Lyrics.None(source.key)
 
+        if (LyricsLanguageMatcher.hasMismatch(query, found.text)) return Lyrics.None(source.key)
         if (!found.synced) return Lyrics.Plain(found.text.trim(), source.key)
         val (lines, wordLevel) = Lrc.parse(found.text, query.durationMs)
         if (lines.none { it.text.isNotBlank() }) return Lyrics.None(source.key)
@@ -245,12 +280,14 @@ class LyricsRepository(
 
     companion object {
         // Retry a no-result cache soon enough to recover after a temporary offline period.
+        private const val KEY_AUTO_LYRICS_POLICY = "auto_lyrics_policy_version"
+        private const val AUTO_LYRICS_POLICY_VERSION = 2
         private const val NEGATIVE_CACHE_TTL_MS = 30 * 60 * 1000L
         private const val AUTO_FALLBACK_CACHE_TTL_MS = 12 * 60 * 60 * 1000L
         private const val YOUTUBE_LYRICS_TIMEOUT_MS = 4_500L
-        // YouTube Music is the primary match because its lyrics Browse ID belongs to
-        // the exact playing video. Other providers run in parallel as fallbacks; a timed
-        // fallback can still beat YTM plain text when it arrives.
+        // YouTube Music is primary because its lyrics Browse ID belongs to the exact
+        // playing video. Search-based providers are fallbacks only when that result is
+        // unavailable or rejected by the language matcher.
         private val AUTO_ORDER = listOf(
             LyricsSource.YouTubeMusic,
             LyricsSource.BetterLyrics,

@@ -24,6 +24,7 @@ data class PlaybackSnapshot(
     val currentIndex: Int = -1,
     val queueSize: Int = 0,
     val queueTrackIds: List<String> = emptyList(),
+    val queuePlaybackOrderIds: List<String> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -56,6 +57,8 @@ interface PlaybackController {
         onError: (Throwable) -> Unit = {}
     ) = Unit
 
+    fun configurePlaybackModes(shuffleEnabled: Boolean, repeatMode: Int) = Unit
+    fun clearQueue() = Unit
     fun togglePlayback()
     fun toggleShuffle() = Unit
     fun cycleRepeatMode() = Unit

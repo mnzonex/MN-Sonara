@@ -1,7 +1,11 @@
 package com.mnzonex.sonara.source.youtube.innertube
 /*
- * Adapted from Hidara for Android (https://github.com/FlinnZee/hidara-android).
- * Modified for MN Sonara. Licensed under GPL-3.0-only; see repository LICENSE and THIRD_PARTY_NOTICES.md.
+ * Adapted from Hidara for Android by NiMAA (FlinnZee):
+ * Upstream project by NiMAA (FlinnZee): https://github.com/FlinnZee/hidara-android
+ * Source snapshot: https://github.com/Shan-droid770/hidara-android/tree/fe91906652371a09a988582a0d86f496f0b85e19
+ * Modified for MN Sonara by MN ZONEX Dev, 2026-12-14.
+ * Sonara modifications copyright (C) 2026 MN ZONEX Dev.
+ * Licensed under GPL-3.0-only; see the repository LICENSE and THIRD_PARTY_NOTICES.md.
  */
 
 

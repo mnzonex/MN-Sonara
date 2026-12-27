@@ -1,5 +1,14 @@
 package com.mnzonex.sonara.core.player
 
+/*
+ * The provider-routing/data-source pattern includes portions adapted from Hidara for Android
+ * by NiMAA (FlinnZee): https://github.com/FlinnZee/hidara-android
+ * Audited source snapshot: https://github.com/Shan-droid770/hidara-android/tree/fe91906652371a09a988582a0d86f496f0b85e19
+ * Reworked for Sonara's stable media IDs, local URI passthrough and format-aware cache by
+ * MN ZONEX Dev, 2026-12-14. Sonara modifications copyright (C) 2026 MN ZONEX Dev.
+ * Licensed under GPL-3.0-only; see LICENSE and THIRD_PARTY_NOTICES.md.
+ */
+
 import android.content.Context
 import android.net.Uri
 import androidx.core.net.toUri

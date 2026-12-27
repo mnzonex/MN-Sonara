@@ -29,6 +29,7 @@ internal class SonaraSpatialAudioProcessor(context: Context) : BaseAudioProcesso
     private var channels = 2
     private var sampleRate = 44_100
     private var orbitPhase = 0.0
+    @Volatile private var activationLogged = false
 
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
         if (key == SonaraAudioEffectsController.KEY_SPATIAL) {
@@ -41,15 +42,15 @@ internal class SonaraSpatialAudioProcessor(context: Context) : BaseAudioProcesso
     }
 
     fun updateHeadphoneRoute(connected: Boolean) {
+        if (headphoneRoute != connected) android.util.Log.i("Sonara8D", "Headphone route connected=$connected")
         headphoneRoute = connected
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT ||
-            inputAudioFormat.channelCount != 2
-        ) {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
+        android.util.Log.d("Sonara8D", "Audio format encoding=${inputAudioFormat.encoding}, channels=${inputAudioFormat.channelCount}, rate=${inputAudioFormat.sampleRate}")
         return inputAudioFormat
     }
 
@@ -64,7 +65,12 @@ internal class SonaraSpatialAudioProcessor(context: Context) : BaseAudioProcesso
         if (byteCount <= 0) return
         val output = replaceOutputBuffer(byteCount).order(ByteOrder.nativeOrder())
         val input = inputBuffer.order(ByteOrder.nativeOrder())
-        val active = enabled && headphoneRoute && channels == 2
+        val active = enabled && headphoneRoute && channels == 2 && (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT)
+        if (active && !activationLogged) {
+            activationLogged = true
+            android.util.Log.i("Sonara8D", "8D processing active on stereo headphone output.")
+        }
+        if (!active) activationLogged = false
 
         if (!active) {
             output.put(input)
@@ -76,9 +82,17 @@ internal class SonaraSpatialAudioProcessor(context: Context) : BaseAudioProcesso
         // rapid panning while still making the spatial toggle clearly different.
         val phaseStep = (2.0 * PI * ORBIT_HZ) / sampleRate
         val gainCompensation = 0.90f
-        while (input.remaining() >= 4) {
-            val left = input.short.toFloat() / 32768f
-            val right = input.short.toFloat() / 32768f
+        val bytesPerFrame = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) 8 else 4
+        while (input.remaining() >= bytesPerFrame) {
+            val left: Float
+            val right: Float
+            if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+                left = input.float.coerceIn(-1f, 1f)
+                right = input.float.coerceIn(-1f, 1f)
+            } else {
+                left = input.short.toFloat() / 32768f
+                right = input.short.toFloat() / 32768f
+            }
 
             val mid = (left + right) * 0.5f
             val side = (left - right) * 0.5f
@@ -89,15 +103,20 @@ internal class SonaraSpatialAudioProcessor(context: Context) : BaseAudioProcesso
             orbitPhase += phaseStep
             if (orbitPhase >= 2.0 * PI) orbitPhase -= 2.0 * PI
 
-            val leftGain = if (orbit > 0f) 1f - orbit else 1f
-            val rightGain = if (orbit < 0f) 1f + orbit else 1f
+            val leftGain = (1f - orbit).coerceIn(0.55f, 1.25f)
+            val rightGain = (1f + orbit).coerceIn(0.55f, 1.25f)
             val processedLeft = (widenedLeft * leftGain * gainCompensation)
                 .coerceIn(-1f, 0.99997f)
             val processedRight = (widenedRight * rightGain * gainCompensation)
                 .coerceIn(-1f, 0.99997f)
 
-            output.putShort((processedLeft * 32767f).toInt().toShort())
-            output.putShort((processedRight * 32767f).toInt().toShort())
+            if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+                output.putFloat(processedLeft)
+                output.putFloat(processedRight)
+            } else {
+                output.putShort((processedLeft * 32767f).toInt().toShort())
+                output.putShort((processedRight * 32767f).toInt().toShort())
+            }
         }
         output.flip()
     }

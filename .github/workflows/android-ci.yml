@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, redesign/reference-driven]
+    branches: [main]
     paths:
       - 'app/**'
       - 'gradle/**'
@@ -13,7 +13,7 @@ on:
       - 'scripts/**'
       - '.github/workflows/android-ci.yml'
   pull_request:
-    branches: [main, redesign/reference-driven]
+    branches: [main]
     paths:
       - 'app/**'
       - 'gradle/**'
@@ -56,30 +56,27 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.3.1'
 
       - name: Run unit tests
-        run: gradle :app:testDebugUnitTest
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:testDebugUnitTest
 
       - name: Run Android lint
-        run: gradle :app:lintDebug
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:lintDebug
 
-      - name: Compile instrumentation smoke test
-        run: gradle :app:compileDebugAndroidTestKotlin
+      - name: Compile instrumentation smoke tests
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:compileDebugAndroidTestKotlin
 
       - name: Build performance APK
-        run: gradle :app:assemblePerf
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:assemblePerf
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:assembleDebug
 
       - name: Build minified release APK
-        run: gradle :app:assembleRelease
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:assembleRelease
 
-      # Real installation, permission, media scanning and playback checks are
-      # performed on a physical phone. Hosted emulator boot is not a reliable
-      # substitute for that device-level smoke test.
+      # The hosted runner verifies builds. Physical-device playback, library and
+      # Macrobenchmark scenarios are tracked separately in the release checklist.
       - name: Upload performance APK
         if: always()
         uses: actions/upload-artifact@v4

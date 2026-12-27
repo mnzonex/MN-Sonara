@@ -1,47 +1,81 @@
-# Third-party notices
+# Third-party notices and source acknowledgements
 
-## Hidara for Android - adapted YouTube Music integration and stream resolver
+This file records third-party code, dependencies and assets included in MN Sonara. It distinguishes code that is adapted or used as a library from projects reviewed only for ideas. Keep this inventory aligned with the source headers and `gradle/libs.versions.toml`.
 
-Source: https://github.com/FlinnZee/hidara-android
-License: GNU General Public License v3.0 (GPL-3.0)
+## Adapted application source
 
-MN Sonara adapts the following Hidara source modules:
-- YouTube Music InnerTube client, JSON traversal, response parsing and catalogue models.
-- Stream resolver with NewPipe-first extraction and YouTube InnerTube client fallbacks.
-- Media3 data-source routing pattern for resolving stable YouTube video IDs to temporary audio URLs.
+### Hidara for Android — NiMAA (FlinnZee)
 
-The code has been package-renamed and modified for MN Sonara. Hidara's application UI, local library, account/cloud system, updater, player service, and branding are not included. Sonara continues to use its own Media3 MediaSessionService and local playback controller.
+- Original project: https://github.com/FlinnZee/hidara-android
+- Author/maintainer identity shown by upstream: NiMAA / FlinnZee.
+- License: GNU General Public License v3.0 (GPL-3.0).
+- Catalogue/stream source snapshot used for the comparison: commit `fe91906652371a09a988582a0d86f496f0b85e19` (Hidara Android v0.11.0 source snapshot).
+- Lyrics source snapshot inspected: commit `55e74a98720c69905635fa1288e85aea6a91d95b` (Hidara Android v0.9.1 source snapshot).
+- The source snapshots are readable at:
+  - https://github.com/Shan-droid770/hidara-android/tree/fe91906652371a09a988582a0d86f496f0b85e19
+  - https://github.com/Shan-droid770/hidara-android/tree/55e74a98720c69905635fa1288e85aea6a91d95b
 
-## NewPipe Extractor
+The following Sonara modules contain adapted or reused Hidara source:
 
-Source: https://github.com/TeamNewPipe/NewPipeExtractor
-Dependency: `com.github.TeamNewPipe:NewPipeExtractor:v0.27.1`
-License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
+| Sonara file / area | Upstream source area | Nature of reuse |
+|---|---|---|
+| `source/youtube/innertube/InnerTube.kt` | Hidara YouTube Music InnerTube client | Adapted request/client layer, package-renamed and changed for Sonara's app integration and request policies |
+| `source/youtube/innertube/Json.kt` | Hidara JSON traversal helpers | Near-direct helper reuse with Sonara-specific integration |
+| `source/youtube/innertube/Parse.kt` | Hidara catalogue renderer parser | Adapted parser; Sonara maps upstream renderer data into its own models |
+| `source/youtube/innertube/YouTubeMusic.kt` | Hidara YouTube Music API layer | Adapted catalogue/search/page/queue operations and Sonara-specific integration |
+| `source/youtube/model/Models.kt` | Hidara catalogue models | Reused/adapted model definitions |
+| `source/youtube/stream/StreamResolver.kt` | Hidara stream resolver | Heavily modified resolver with Sonara downloader wiring, validation, fallback/error handling and tests |
+| `feature/player/lyrics/Lrc.kt` | Hidara LRC parser | Adapted LRC parsing, word timing and interpolation |
+| `feature/player/lyrics/Providers.kt` | Hidara lyrics provider adapters | Adapted TTML/LRC and provider integrations |
+| `feature/player/lyrics/LyricsRepository.kt` | Hidara lyrics lookup/cache integration patterns | Adapted provider orchestration with Sonara's Room cache, source priority and language matching |
+| `core/player/ChunkedDataSource.kt` | Hidara range-reading implementation/pattern | Portions and design adapted; Sonara adds strict range validation, exact-offset retry and regression tests |
+| `core/player/SonaraMediaDataSource.kt` | Hidara media-source routing pattern | Adapted routing pattern; Sonara adds stable `sonara://ytm/` IDs, local URI passthrough and format-aware cache |
 
-NewPipe Extractor is used as the first YouTube audio extraction route. Sonara's stream resolver falls back to alternate YouTube InnerTube clients when that route cannot provide a usable stream.
+These files retain source/provenance headers. They were package-renamed and modified for MN Sonara. Sonara's Compose application shell, local MediaStore library, Room database, playlists, navigation, update flow, branding, player service and app-specific provider contracts are Sonara implementations. The table does not imply that every Sonara module came from Hidara.
 
-## Distribution and service notes
+### NewPipe Extractor
 
-This application is distributed under GPL-3.0-only. A copy of the license is provided in `LICENSE`. Review the applicable GPL obligations and all dependency notices before redistributing modified binaries.
+- Project: https://github.com/TeamNewPipe/NewPipeExtractor
+- Dependency: `com.github.TeamNewPipe:NewPipeExtractor:v0.27.1`
+- License at the pinned upstream version: GNU General Public License v3.0 (GPL-3.0).
+- Use: library dependency for stream extraction and player JavaScript handling.
+- Sonara implements its own NewPipe Downloader adapter and combines the extracted stream with Sonara's route validation and Media3 data source.
 
-YouTube Music access uses undocumented web endpoints and public stream URLs. It is not an official YouTube API or an endorsement by YouTube. Service responses, stream URLs and availability may change or be restricted.
+NewPipe Extractor is consumed as a Gradle dependency; the library is not copied wholesale into Sonara's source tree. Review its upstream repository and license when changing the pinned version.
 
+## Icons and assets
 
-## Hidara lyrics parser and provider adapters
+### Phosphor Icons
 
-Source: https://github.com/FlinnZee/hidara-android
-Version reviewed: v0.13.1
-License: GNU General Public License v3.0 (GPL-3.0)
+- Project: https://github.com/phosphor-icons/react
+- License: MIT.
+- Use: selected Phosphor icon paths are stored as Android vector drawable resources named `app/src/main/res/drawable/ph_*.xml`.
+- The generated vector resource files contain an attribution comment. The MIT license and copyright notice must be retained when those assets are redistributed.
 
-MN Sonara adapts the following upstream modules into its own lyrics repository and Room cache:
-- LRC parsing, word timestamp handling, line interpolation and title normalisation from `data/lyrics/Lrc.kt`.
-- TTML parsing and provider adapters from `data/lyrics/Providers.kt` for BetterLyrics, LyricsPlus, KuGou, Unison and SimpMusic.
+Sonara's own name, package ID and MN ZONEX Dev branding are separate from third-party project names and logos.
 
-The package names and integration have been changed for MN Sonara. Lyrics are fetched from their respective third-party services, stored in the user's local lyrics cache, and displayed with source attribution. Availability and service endpoints can change independently of Sonara.
+## Design and feature research only — no code copied
 
-## Phosphor Icons
+The following projects were reviewed for feature ideas, interaction patterns or architecture. They are not Sonara dependencies, and Sonara does not claim to include their source code:
 
-Source: https://github.com/phosphor-icons/react  
-License: MIT
+| Project | Reference | Research area | Reuse status |
+|---|---|---|---|
+| Auxio | https://github.com/OxygenCobalt/Auxio | Local library, tags, Media3 and playback architecture | Research only; no code copied |
+| InnerTune | https://github.com/z-huang/InnerTune | YouTube Music catalogue, queue and synced-lyrics feature ideas | Research only; no code copied |
+| RiMusic | https://github.com/OpenSoftware-World/RiMusic | Lyrics, listening statistics and library feature ideas | Research only; no code copied; exact upstream license was not verified for this audit |
+| Kasette | https://f-droid.org/en/packages/com.kasette.app/ | Minimal local-first library and navigation | Research only; no code copied |
+| Music App | https://github.com/dariomatias-dev/music_app | Queue, sleep timer and playback UX | Research only; no code copied |
 
-MN Sonara uses selected Phosphor icon paths as Android vector drawable resources. The source icon set is MIT-licensed; the generated vector resources are stored under `app/src/main/res/drawable/ph_*.xml`.
+Listing a project here is an acknowledgement of research, not an endorsement, affiliation or claim that Sonara is a fork of that project.
+
+## YouTube Music and service notices
+
+Sonara's YouTube Music integration is unofficial. It uses undocumented web endpoints and NewPipe Extractor; it is not an official YouTube API integration and does not imply endorsement by YouTube. Endpoint behavior, bot checks, stream availability and service terms may change.
+
+The current Sonara app retains a persistent YouTube Music offline-download implementation. It is part of the app's existing feature set, but this notice does not grant permission to copy or store YouTube service content. The integration is unofficial, may stop working when service endpoints change, and must not be presented as YouTube-endorsed or as an official API client. Users and redistributors should review the applicable YouTube terms and rightsholder requirements before using or redistributing downloaded content. Local files already on the device remain a separate offline playback path. See https://www.youtube.com/t/terms.
+
+## Combined application license
+
+The combined MN Sonara application source is distributed under **GNU GPL v3.0 only (GPL-3.0-only)**. The repository's `LICENSE` is the complete GPL v3 text. The GPL license is not replaced by the MIT license of the Phosphor icon assets: those icon assets keep their own MIT notice while the combined application follows GPLv3 due to its adapted GPL-3.0 source and GPL-3.0 dependency.
+
+When distributing a binary, provide the corresponding source and license/third-party notices required by GPLv3. Keep the release source at the same version/commit as the APK. This notice is an attribution record, not legal advice.

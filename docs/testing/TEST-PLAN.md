@@ -1,69 +1,82 @@
-# Test plan
+# MN Sonara test plan
+
+Updated: 14 December 2026.
 
 ## Automated CI gates
 
-1. Gradle dependency/configuration and Kotlin compilation.
-2. JVM unit tests for entity mapping, YouTube Music parsing and HomeViewModel behavior.
-3. Android lint.
-4. Instrumentation-test source compilation.
-5. Database migration test: v1 to v2 schema validation and preservation of an existing track.
-6. Room library persistence test: favourites, play counts and playlist membership survive a MediaStore rescan.
-7. Compose UI smoke tests on a connected Android device.
-8. Debug APK assembly.
-9. Minified release APK assembly to catch R8/resource-shrinking issues.
+Run from the repository root:
 
-CI compiles instrumentation tests but does not necessarily boot a hosted Android emulator. Connected physical-device runs are required for handset-specific behavior.
+```powershell
+.\gradlew.bat :app:testDebugUnitTest
+.\gradlew.bat :app:lintDebug
+.\gradlew.bat :app:compileDebugAndroidTestKotlin
+.\gradlew.bat :app:assemblePerf
+.\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleRelease
+```
 
-## Database and library instrumentation tests
+These checks cover JVM unit tests, Android lint, Android instrumentation-source compilation and all app build variants. A successful build is not a substitute for connected-device tests.
 
-- Migrate a v1 Room database to v2 and validate the complete schema.
-- Confirm existing track metadata and playback content URI survive migration.
-- Confirm new non-null columns receive safe defaults and nullable fields remain null.
-- Confirm favourites, play count and last-played time survive `replaceAll` during a rescan.
-- Confirm playlist membership remains attached to the same MediaStore track ID after a rescan.
-- Confirm deleting a playlist cascades to its playlist entries.
-- Confirm an inserted play increments the count and is visible to recent/most-played queries.
+## Database and library tests
+
+- Validate all committed Room schema migrations through the current schema version (7).
+- Confirm existing tracks, favourites, play counts, playlist entries, lyrics cache and download records survive applicable migrations.
+- Confirm MediaStore rescans add/update/remove rows without discarding user-owned favourites, play counts or playlist membership.
+- Confirm failed/empty MediaStore queries do not replace a previously saved library as if the device had no music.
+- Confirm playlist create, rename, delete, add and remove behavior.
+- Confirm download records and file removal remain consistent if the download capability is enabled in a permitted test environment.
 
 ## Physical-device smoke test
 
-1. Install/update the debug APK and launch Sonara without clearing app data.
-2. Confirm audio permission handling is correct; grant access when prompted.
-3. Confirm local songs load automatically without a manual scan action.
-4. Force-close and reopen the app. Confirm the cached library appears while refresh runs.
-5. Put Sonara in the background and return. Confirm the library refreshes.
-6. Add/remove an indexed audio file while Sonara is open and confirm the library updates.
-7. Open Artists, Albums, Folders and Genres; open a group and play a track.
-8. Search across title, artist, album, folder, file name and genre.
-9. Create a playlist, add multiple songs, remove a song, rename and delete the playlist.
-10. Mark/unmark a favourite and verify the state persists after app restart.
-11. Play a local song and verify Recently played and Most played update without duplicate counts on pause/resume.
-12. Play a track. Confirm audio starts, then pause/resume from notification or lock screen.
-13. Unplug wired headphones or disconnect Bluetooth and confirm playback pauses.
-14. Deny/revoke audio permission and confirm the library is hidden without a crash; enable access again in Settings.
-15. Check empty, small and large local libraries. Save logcat output if any step fails.
+1. Install/update the Perf APK using `adb install -r`; do not clear app data for an install-over-update test.
+2. Grant audio permission and confirm local songs are discovered automatically.
+3. Confirm Library, Playlists, Settings and Search navigation.
+4. Force-close and reopen; confirm library, favourites, playlists and listening history persist.
+5. Search local songs by title, artist, album, folder, file name and genre.
+6. Open and play a local track. Test Play/Pause, seek, previous/next and queue behavior.
+7. Put Sonara in the background. Test notification, lock-screen, audio focus and background playback.
+8. Test wired-headset unplug and Bluetooth disconnect on a real headset, and record the MediaSession state before/after.
+9. Test online catalogue suggestions/results, album/artist/playlist pages and stream playback on a working network.
+10. Test Up Next, queue continuation, route fallback and network failure/retry.
+11. Test Lyrics with timed LRC/TTML, plain lyrics, wrong-language provider results and a true no-lyrics result.
+12. Test Mixer controls and restore defaults after the test.
+13. Revoke/regrant media permission; confirm the app responds without a crash.
+14. Test process recreation, screen rotation (if supported), low storage and network loss.
+15. Save Logcat and test reports for every failure; distinguish app exceptions from Android test-runner failures.
 
-## YouTube Music catalogue check
+## App updates
 
-- Open Search music.
-- Search for a common song title and verify suggestions/search results on a working network.
-- Switch between Songs, Albums, Artists, Playlists and Videos.
-- Open an album, artist and playlist browse page.
-- Open lyrics for a supported song.
-- Open a song in the official YouTube Music app.
-- Verify an offline/network error is recoverable and does not interrupt local playback.
+Only the signed Release build uses the public updater. After the repository is Public and a stable GitHub Release includes an APK asset:
 
-Catalogue search results are metadata-only. Direct YouTube Music streaming inside Sonara is not implemented.
+- Test the latest-release API from a clean, unauthenticated client.
+- Test Settings → App Updates → Check for updates.
+- Test the once-per-24-hour automatic check.
+- Test downloading and handing the APK to Android's package installer.
+- Verify package ID, increasing version code, retained signing certificate and user data after install-over-update.
+- Test no-update, malformed metadata, bad URL, missing APK, bad digest, network loss and installer-cancel states.
 
-## Detailed release verification
+## Download policy gate
 
-- Minified release APK starts on a physical device.
-- APK size and ABI contents are recorded.
-- APK signature is verified with Android SDK Build Tools.
-- Install-over-update test passes using the retained release key.
-- Keystore is absent from repository, logs and release artifacts.
-- Third-party notices and GPL-3.0 obligations are reviewed.
-- Release notes and known limitations are written.
+The source contains a persistent YouTube Music download implementation. Do not test or distribute downloads of YouTube Service content in production until the required YouTube/rightsholder authorisation is documented. If the permission cannot be obtained, remove/disable this feature for production. Local device-file offline playback is tested separately.
+
+## Performance test plan
+
+Use the same device/build and repeatable cold/warm conditions for:
+
+- Cold startup / time to initial display.
+- Home feed scroll and artwork loading.
+- Library list scroll and local artwork.
+- Playlists grid scroll.
+- Settings scroll.
+- Player/lyrics/Up Next interactions.
+
+Record Macrobenchmark FrameTimingMetric (frame duration and frame overrun) and inspect Perfetto traces for slow frames. Report sample count, P50/P90/P95/P99 and janky-frame rate. Do not claim zero jank from one swipe, a unit test, or an APK build.
+
+The ZTE Z2466 / Android 15 Macrobenchmark runner has shown UiAutomation / DeadObjectException failures while exporting traces. A standalone playlist-scroll benchmark passed; the full device suite remains unverified. See [ROADMAP.md](../ROADMAP.md).
 
 ## Known limits
 
-JVM tests and source compilation do not prove real device behavior. A handset pass is required to verify MediaStore results, vendor-specific permission behavior, Bluetooth routing, notification UI, actual network access and audio focus. YouTube Music's undocumented web endpoint may change independently of Sonara.
+- YouTube Music uses undocumented web endpoints and can change independently of Sonara.
+- Catalogue availability does not guarantee every track will stream on every network/device.
+- Unit tests and source compilation do not prove Bluetooth routing, notification behavior, service compatibility, UI smoothness or update installation on real devices.
+- The complete physical-device Macrobenchmark suite has not yet produced a reliable pass.

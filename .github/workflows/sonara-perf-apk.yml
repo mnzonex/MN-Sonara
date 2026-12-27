@@ -1,16 +1,6 @@
-name: Sonara Perf APK
+name: Sonara Perf APK (manual)
 
 on:
-  push:
-    branches: [redesign/reference-driven]
-    paths:
-      - 'app/**'
-      - 'gradle/**'
-      - '*.gradle.kts'
-      - 'gradle.properties'
-      - 'gradlew'
-      - 'gradlew.bat'
-      - '.github/workflows/sonara-perf-apk.yml'
   workflow_dispatch:
 
 permissions:
@@ -40,17 +30,15 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.3.1'
 
       - name: Run unit tests
-        run: gradle :app:testDebugUnitTest
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:testDebugUnitTest
 
-      - name: Compile Android instrumentation tests
-        run: gradle :app:compileDebugAndroidTestKotlin
+      - name: Compile instrumentation tests
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:compileDebugAndroidTestKotlin
 
       - name: Build Perf APK
-        run: gradle :app:assemblePerf
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:assemblePerf
 
       - name: Upload Perf APK
         uses: actions/upload-artifact@v4

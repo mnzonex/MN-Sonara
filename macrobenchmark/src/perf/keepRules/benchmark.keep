@@ -1,0 +1,2 @@
+-keep class com.mnzonex.sonara.benchmark.** { *; }
+-dontwarn javax.lang.model.element.Modifier

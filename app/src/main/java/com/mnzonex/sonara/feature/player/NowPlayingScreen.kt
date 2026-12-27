@@ -1,5 +1,6 @@
 package com.mnzonex.sonara.feature.player
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -65,7 +66,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -166,6 +166,8 @@ fun NowPlayingScreen(
     onSaveToPlaylist: (String, Track) -> Unit,
     onCreatePlaylist: (String, Track) -> Unit,
     onPlayYouTubeQueue: (List<Song>, Int) -> Unit,
+    queueTracks: List<Track> = emptyList(),
+    onPlayQueueTracks: (List<Track>, Int) -> Unit = { _, _ -> },
     isFavorite: Boolean = false,
     downloadState: DownloadEntity? = null,
     onToggleFavorite: () -> Unit = {},
@@ -179,6 +181,17 @@ fun NowPlayingScreen(
             ?.substringAfterLast('/')
             ?.takeIf(String::isNotBlank)
     }
+    val orderedQueueTracks = remember(queueTracks, playback.queuePlaybackOrderIds) {
+        val byId = queueTracks.associateBy(Track::id)
+        playback.queuePlaybackOrderIds.mapNotNull(byId::get).ifEmpty { queueTracks }
+    }
+    val queuePosition = remember(orderedQueueTracks, playback.currentTrackId) {
+        val index = orderedQueueTracks.indexOfFirst { it.id == playback.currentTrackId }
+        val upcoming = if (index >= 0) orderedQueueTracks.drop(index + 1) else emptyList()
+        index to upcoming
+    }
+    val currentQueueIndex = queuePosition.first
+    val upcomingQueueTracks = queuePosition.second
     val currentTrack = remember(
         playback.currentTrackId,
         playback.title,
@@ -289,8 +302,8 @@ fun NowPlayingScreen(
         }
     }
 
-    LaunchedEffect(videoId, youtubeMusicProvider, panelExpanded) {
-        if (videoId == null || !panelExpanded || nextPageLoaded) {
+    LaunchedEffect(videoId, youtubeMusicProvider, panelExpanded, queueTracks) {
+        if (videoId == null || !panelExpanded || nextPageLoaded || queueTracks.isNotEmpty()) {
             queueLoading = false
             return@LaunchedEffect
         }
@@ -485,7 +498,22 @@ fun NowPlayingScreen(
                 }
                 if (panelExpanded) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().pointerInput(panelExpanded, minimizeDragThresholdPx) {
+                        var downwardDrag = 0f
+                        detectDragGestures(
+                            onDrag = { change, amount ->
+                                if (amount.y > 0f && kotlin.math.abs(amount.y) > kotlin.math.abs(amount.x)) {
+                                    downwardDrag += amount.y
+                                    change.consume()
+                                }
+                            },
+                            onDragEnd = {
+                                if (downwardDrag >= minimizeDragThresholdPx) panelExpanded = false
+                                downwardDrag = 0f
+                            },
+                            onDragCancel = { downwardDrag = 0f }
+                        )
+                    },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -722,7 +750,8 @@ fun NowPlayingScreen(
                                     description = "Artwork for ${playback.title ?: "this song"}",
                                     modifier = Modifier.size(62.dp).clickable { panelExpanded = false },
                                     shape = RoundedCornerShape(12.dp),
-                                    contentScale = ContentScale.Crop
+                                    contentScale = ContentScale.Crop,
+                                    localMaxDimension = 320
                                 )
                                 Column(
                                     modifier = Modifier
@@ -796,6 +825,8 @@ fun NowPlayingScreen(
                                             )
                                             Text(
                                                 when {
+                                                    upcomingQueueTracks.isNotEmpty() -> "${upcomingQueueTracks.size} songs in this queue"
+                                                    queueTracks.isNotEmpty() -> "End of this queue"
                                                     videoId == null -> "Your local playback queue"
                                                     queueLoading -> "Loading upcoming tracks..."
                                                     queueError != null -> "Queue temporarily unavailable"
@@ -812,6 +843,13 @@ fun NowPlayingScreen(
                                             loading = queueLoading,
                                             error = queueError,
                                             songs = nextSongs,
+                                            playlistTracks = upcomingQueueTracks,
+                                            onPlayPlaylistTrack = { index ->
+                                                val selectedTrack = upcomingQueueTracks.getOrNull(index)
+                                                val sourceIndex = selectedTrack?.let { target -> queueTracks.indexOfFirst { it.id == target.id } } ?: -1
+                                                if (sourceIndex >= 0) onPlayQueueTracks(queueTracks, sourceIndex)
+                                                panelExpanded = false
+                                            },
                                             onPlay = { index ->
                                                 if (nextSongs.isNotEmpty()) {
                                                     onPlayYouTubeQueue(nextSongs, index)
@@ -1189,7 +1227,8 @@ private fun RelatedPanel(
                         description = "Artwork for ${song.title}",
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(11.dp))
+                            .clip(RoundedCornerShape(11.dp)),
+                        localMaxDimension = 256
                     )
                     Spacer(Modifier.size(11.dp))
                     Column(Modifier.weight(1f)) {
@@ -1222,6 +1261,8 @@ private fun UpNextPanel(
     loading: Boolean,
     error: String?,
     songs: List<Song>,
+    playlistTracks: List<Track>,
+    onPlayPlaylistTrack: (Int) -> Unit,
     onPlay: (Int) -> Unit,
     onShowRelated: () -> Unit
 ) {
@@ -1260,7 +1301,8 @@ private fun UpNextPanel(
                         description = "Artwork for ${song.title}",
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(8.dp)),
+                        localMaxDimension = 256
                     )
                     Spacer(Modifier.size(10.dp))
                     Column(Modifier.weight(1f)) {
@@ -1289,7 +1331,7 @@ private fun UpNextPanel(
                 }
             }
         }
-        if (isYouTubeMusic && songs.isNotEmpty()) {
+        if (playlistTracks.isEmpty() && isYouTubeMusic && songs.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1734,7 +1776,7 @@ private fun PlayerSeekBar(
             .map { it.positionMs / 1_000L }
             .distinctUntilChanged()
     }
-    val elapsedSecond = elapsedSecondFlow.collectAsState(initial = 0L)
+    val elapsedSecond = elapsedSecondFlow.collectAsStateWithLifecycle(initialValue = 0L)
     val sliderPosition = remember(trackId) { mutableFloatStateOf(0f) }
     val isSeeking = remember(trackId) { mutableStateOf(false) }
     val duration = durationMs.coerceAtLeast(0L)
@@ -2016,7 +2058,7 @@ private fun rememberLiveLyricPosition(
     offsetMs: Long,
     isPlaying: Boolean
 ): State<Long> {
-    val progress by progressState.collectAsState()
+    val progress by progressState.collectAsStateWithLifecycle()
     val positionMs = remember(trackId) {
         mutableLongStateOf(progress.positionMs + offsetMs)
     }
