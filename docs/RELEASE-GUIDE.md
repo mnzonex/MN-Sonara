@@ -7,7 +7,7 @@ Updated: 27 December 2026.
 - Source repository: https://github.com/mnzonex/MN-Sonara
 - Default branch: `main`
 - Application ID: `com.mnzonex.sonara`
-- Combined release target: `0.2.0` (Android versionCode `12`; desktop version `0.2.0`)
+- Combined release target: 0.2.1 (Android versionCode 13; desktop version 0.2.1)
 - Stable Android asset name: `MN-Sonara-Android.apk`
 - Stable Android APK URL: `https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk`
 - Stable Windows EXE URL: `https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe`
@@ -81,7 +81,7 @@ After the tested source and APK are ready:
 1. Review the source diff and commit the intended changes to `main`.
 2. Push the reviewed commit to `origin/main`.
 3. Re-run unit tests, lint, instrumentation compilation, APK builds and the relevant physical-device checks against that commit.
-4. Create a tag that matches both platform versions, prefixed with `v` (for this build: `v0.2.0`).
+4. Create a tag that matches both platform versions, prefixed with `v` (for this build: v0.2.1).
 5. Run [MN Sonara Combined Release](../.github/workflows/android-release.yml) for that tag. It builds the Windows x64 installer and signed Android APK on separate runners, then publishes one stable release only after both jobs pass.
 6. Confirm the release contains `MN-Sonara-Android.apk`, `MN-Sonara-Windows-x64.exe`, `SHA256SUMS.txt` and `SHA256SUMS-Windows.txt`. The EXE is uploaded directly as a Release asset; the temporary Actions artifact ZIP is not published.
 7. Include release notes, both SHA-256 manifests, known limitations and a link to the exact source tag/commit. The corresponding source and all required license/third-party notices must be available from the same public repository.
@@ -131,10 +131,10 @@ This checklist is an engineering/release guide, not legal advice.
 
 ## Windows installer release and direct download
 
-The Windows desktop updater reads the same latest stable release metadata but selects only `MN-Sonara-Windows-x64.exe`. Its stable public URL is:
+The Windows desktop updater reads the same latest stable release metadata but selects only MN-Sonara-Windows-x64.exe. The v0.2.1 installer is targeted at Windows 10/11 x64, bundles a Java 21 runtime and selected audio-only VLC components, and is configured for per-user installation. Its stable public URL is:
 
 `https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe`
 
-The combined release workflow builds the installer on `windows-latest`, runs desktop unit tests and packages the native installer. The installer is transferred between workflow jobs as a temporary Actions artifact, then extracted and uploaded as the raw `.exe` file. GitHub's temporary artifact ZIP is never attached to the public release.
+The combined release workflow builds the installer on windows-latest, runs desktop unit tests including the VLC audio-runtime integration test, and packages the native installer using the same trimmed audio-only VLC staging script. The installer is transferred between workflow jobs as a temporary Actions artifact, then extracted and uploaded as the raw `.exe` file. GitHub's temporary artifact ZIP is never attached to the public release.
 
 The Windows updater verifies the GitHub release asset size, PE executable signature (MZ header) and SHA-256 digest before offering the installer to the user. A trusted Authenticode publisher certificate is not configured yet, so Windows SmartScreen may show an unknown-publisher warning.

@@ -345,15 +345,12 @@ class DesktopAudioEngine {
         player?.let { return@synchronized it }
         val vlcDir = findVlcDirectory()
             ?: throw IllegalStateException("VLC audio runtime was not found. Install VLC or use the bundled Sonara runtime.")
-        val plugins = File(vlcDir, "plugins")
         System.setProperty("jna.library.path", vlcDir.absolutePath)
         System.setProperty("jna.boot.library.path", vlcDir.absolutePath)
-        System.setProperty("VLC_PLUGIN_PATH", plugins.absolutePath)
 
         val discovered = NativeDiscovery().discover()
         if (!discovered) throw IllegalStateException("VLC native libraries could not be loaded from ${vlcDir.absolutePath}.")
         val options = mutableListOf("--no-video", "--quiet")
-        if (plugins.isDirectory) options += "--plugin-path=${plugins.absolutePath}"
         val createdFactory = MediaPlayerFactory(*options.toTypedArray())
         val createdPlayer = createdFactory.mediaPlayers().newMediaPlayer()
         createdPlayer.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {

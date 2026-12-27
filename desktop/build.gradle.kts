@@ -66,7 +66,9 @@ compose.desktop {
             vendor = "MN ZONEX Dev"
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             windows {
+                perUserInstall = true
                 menu = true
+                menuGroup = "MN Sonara"
                 shortcut = true
                 dirChooser = true
                 upgradeUuid = "ba7d1c5b-f4ac-4c85-b99d-5ab8a9451970"

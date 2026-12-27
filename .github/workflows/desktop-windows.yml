@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'desktop/**'
+      - 'scripts/windows/stage-vlc-runtime.ps1'
       - 'app/src/main/java/com/mnzonex/sonara/domain/model/**'
       - 'app/src/main/java/com/mnzonex/sonara/source/**'
       - 'app/src/main/java/com/mnzonex/sonara/feature/player/lyrics/**'
@@ -19,6 +20,7 @@ on:
     branches: [main]
     paths:
       - 'desktop/**'
+      - 'scripts/windows/stage-vlc-runtime.ps1'
       - 'app/src/main/java/com/mnzonex/sonara/domain/model/**'
       - 'app/src/main/java/com/mnzonex/sonara/source/**'
       - 'app/src/main/java/com/mnzonex/sonara/feature/player/lyrics/**'
@@ -66,36 +68,13 @@ jobs:
           }
           Add-Content -Path $env:GITHUB_PATH -Value $wixBin
 
-      - name: Download and verify the VLC x64 runtime
+      - name: Download and stage the trimmed audio-only VLC runtime
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'vlc-3.0.24-win64.zip'
-          $extract = Join-Path $env:RUNNER_TEMP 'vlc-3.0.24-extracted'
           $url = 'https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip'
-          $expectedSha256 = 'fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323'
-
           Invoke-WebRequest -Uri $url -OutFile $archive
-          $actualSha256 = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actualSha256 -ne $expectedSha256) {
-            throw "VLC archive checksum mismatch. Expected $expectedSha256; got $actualSha256."
-          }
-
-          Expand-Archive -Path $archive -DestinationPath $extract -Force
-          $libVlc = Get-ChildItem -Path $extract -Filter 'libvlc.dll' -File -Recurse | Select-Object -First 1
-          if ($null -eq $libVlc) {
-            throw 'The verified VLC archive did not contain libvlc.dll.'
-          }
-          $vlcRoot = $libVlc.Directory.FullName
-          if (!(Test-Path (Join-Path $vlcRoot 'plugins'))) {
-            throw 'The VLC plugins directory is missing from the runtime archive.'
-          }
-
-          $target = Join-Path $env:GITHUB_WORKSPACE 'desktop/resources/windows-x64/vlc'
-          New-Item -ItemType Directory -Path $target -Force | Out-Null
-          Copy-Item -Path (Join-Path $vlcRoot '*') -Destination $target -Recurse -Force
-          if (!(Test-Path (Join-Path $target 'libvlc.dll')) -or !(Test-Path (Join-Path $target 'plugins'))) {
-            throw 'The bundled VLC runtime was not staged correctly.'
-          }
+          & (Join-Path $env:GITHUB_WORKSPACE 'scripts/windows/stage-vlc-runtime.ps1') -ArchivePath $archive -DestinationPath (Join-Path $env:GITHUB_WORKSPACE 'desktop/resources/windows-x64/vlc')
 
           $common = Join-Path $env:GITHUB_WORKSPACE 'desktop/resources/common'
           $licenses = Join-Path $common 'licenses'
@@ -107,9 +86,10 @@ jobs:
           if ((Get-Item $lgpl).Length -lt 10000) {
             throw 'The LGPL-2.1 license text was not downloaded correctly.'
           }
-
       - name: Run desktop unit tests and build the Windows installer
         shell: pwsh
+        env:
+          SONARA_VLC_PATH: ${{ github.workspace }}/desktop/resources/windows-x64/vlc
         run: |
           .\gradlew.bat --no-daemon --no-parallel --max-workers=2 :desktop:test :desktop:packageExe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

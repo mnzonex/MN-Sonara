@@ -46,11 +46,11 @@ NewPipe Extractor is consumed as a Gradle dependency; the library is not copied 
 ### VideoLAN VLC / libVLC Windows runtime
 
 - Upstream project: https://www.videolan.org/vlc/ and https://github.com/videolan/vlc.
-- Windows x64 runtime: VLC 3.0.24, distributed by VideoLAN as the original win64 ZIP archive: https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip.
-- Upstream SHA-256 for that archive: fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323. The Windows Desktop CI workflow verifies this checksum before extracting the runtime.
-- The desktop app uses the libVLC engine through vlcj. VideoLAN identifies libVLC as LGPLv2-or-later, while VLC and some individual modules/plugins have GPLv2-or-later terms; component licenses can differ. Retain the complete upstream runtime directory and every accompanying COPYING/LICENSE/notice file when packaging it.
-- Corresponding upstream source: https://download.videolan.org/pub/videolan/vlc/3.0.24/vlc-3.0.24.tar.xz. VideoLAN's legal guidance explains redistribution obligations and warns that some modules remain GPL-licensed: https://docs.videolan.me/vlc-user/en/support/faq/legalconcerns.html.
-- The VLC runtime is distributed unmodified; Sonara does not claim ownership of VLC or endorsement by VideoLAN.
+- Source archive: VLC 3.0.24 Windows x64 archive at https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip.
+- The Windows staging script verifies the upstream archive SHA-256 (fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323) before extracting it.
+- Sonara distributes a selected audio-only subset of the official runtime: libVLC core libraries, selected access/demux/audio codec and audio processing plugins, Windows audio output and the HRTF data used by the spatializer. Unused GUI, video-rendering, subtitle, visualisation, broadcast/casting/server and unrelated capture/disc modules are not included.
+- VideoLAN identifies libVLC as LGPLv2-or-later, while VLC and individual modules/plugins can carry GPLv2-or-later or other component-specific terms. The exact licence of each retained component must be respected; the VLC upstream COPYING notice and source link are included with the desktop distribution. See VideoLAN's legal guidance: https://docs.videolan.me/vlc-user/en/support/faq/legalconcerns.html.
+- Corresponding upstream source: https://download.videolan.org/pub/videolan/vlc/3.0.24/vlc-3.0.24.tar.xz. The runtime files are redistributed from the official upstream archive; Sonara does not claim ownership of VLC or endorsement by VideoLAN.
 
 ### vlcj
 
