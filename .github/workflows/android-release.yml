@@ -1,37 +1,162 @@
-name: Android Release
+name: MN Sonara Combined Release
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing release tag to build and publish (for example v0.1.8)
+        description: Existing source tag to build and publish (for example v0.2.0)
         required: true
-        default: v0.1.8
+        default: v0.2.0
         type: string
   push:
     tags:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: sonara-android-release-${{ github.event.inputs.release_tag || github.ref_name }}
+  group: sonara-combined-release-${ github.event.inputs.release_tag || github.ref_name }
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build, verify and publish signed Android APK
-    runs-on: ubuntu-latest
+  windows:
+    name: Build and verify Windows x64 installer
+    runs-on: windows-latest
+    timeout-minutes: 50
     env:
-      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      RELEASE_TAG: ${ inputs.release_tag || github.ref_name }
     steps:
       - name: Check out release source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          ref: ${ inputs.release_tag || github.ref }
 
-      - name: Validate release tag and source version
+      - name: Validate Windows release version
+        shell: pwsh
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$') {
+            throw "Invalid release tag: $env:RELEASE_TAG"
+          }
+          $line = Get-Content 'desktop/src/main/resources/desktop-version.properties' |
+            Where-Object { $_ -match '^version=' } |
+            Select-Object -First 1
+          if ($null -eq $line) { throw 'Desktop version is missing.' }
+          $desktopVersion = $line.Split('=', 2)[1].Trim()
+          if ("v$desktopVersion" -ne $env:RELEASE_TAG) {
+            throw "Release tag $env:RELEASE_TAG does not match desktop version $desktopVersion."
+          }
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Install WiX Toolset 3
+        shell: pwsh
+        run: |
+          choco install wixtoolset --version=3.14.1.20250415 -y --no-progress
+          $wixBin = 'C:\Program Files (x86)\WiX Toolset v3.14\bin'
+          if (!(Test-Path (Join-Path $wixBin 'candle.exe')) -or !(Test-Path (Join-Path $wixBin 'light.exe'))) {
+            throw 'WiX Toolset 3 compiler tools were not found after installation.'
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $wixBin
+
+      - name: Download and verify the VLC x64 runtime
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'vlc-3.0.24-win64.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'vlc-3.0.24-extracted'
+          $url = 'https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip'
+          $expectedSha256 = 'fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323'
+
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actualSha256 = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "VLC archive checksum mismatch. Expected $expectedSha256; got $actualSha256."
+          }
+
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $libVlc = Get-ChildItem -Path $extract -Filter 'libvlc.dll' -File -Recurse | Select-Object -First 1
+          if ($null -eq $libVlc) {
+            throw 'The verified VLC archive did not contain libvlc.dll.'
+          }
+          $vlcRoot = $libVlc.Directory.FullName
+          if (!(Test-Path (Join-Path $vlcRoot 'plugins'))) {
+            throw 'The VLC plugins directory is missing from the runtime archive.'
+          }
+
+          $target = Join-Path $env:GITHUB_WORKSPACE 'desktop/resources/windows-x64/vlc'
+          New-Item -ItemType Directory -Path $target -Force | Out-Null
+          Copy-Item -Path (Join-Path $vlcRoot '*') -Destination $target -Recurse -Force
+          if (!(Test-Path (Join-Path $target 'libvlc.dll')) -or !(Test-Path (Join-Path $target 'plugins'))) {
+            throw 'The bundled VLC runtime was not staged correctly.'
+          }
+
+          $common = Join-Path $env:GITHUB_WORKSPACE 'desktop/resources/common'
+          $licenses = Join-Path $common 'licenses'
+          New-Item -ItemType Directory -Path $licenses -Force | Out-Null
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'LICENSE') (Join-Path $licenses 'GPL-3.0.txt')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'THIRD_PARTY_NOTICES.md') (Join-Path $common 'THIRD_PARTY_NOTICES.md')
+          $lgpl = Join-Path $licenses 'LGPL-2.1.txt'
+          Invoke-WebRequest -Uri 'https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt' -OutFile $lgpl
+          if ((Get-Item $lgpl).Length -lt 10000) {
+            throw 'The LGPL-2.1 license text was not downloaded correctly.'
+          }
+
+      - name: Run desktop unit tests and build the Windows installer
+        shell: pwsh
+        run: |
+          .\gradlew.bat --no-daemon --no-parallel --max-workers=2 :desktop:test :desktop:packageExe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare direct Windows installer release asset
+        shell: pwsh
+        run: |
+          $binaries = Join-Path $env:GITHUB_WORKSPACE 'desktop/build/compose/binaries'
+          $installer = Get-ChildItem -Path $binaries -Filter '*.exe' -File -Recurse |
+            Where-Object { $_.Name -like '*MN Sonara*.exe' -and $_.Name -notlike '*uninstall*' } |
+            Sort-Object Length -Descending |
+            Select-Object -First 1
+          if ($null -eq $installer -or $installer.Length -lt 5MB) {
+            throw 'The Compose Desktop Windows installer was not produced.'
+          }
+          Copy-Item -Path $installer.FullName -Destination (Join-Path $env:GITHUB_WORKSPACE 'MN-Sonara-Windows-x64.exe') -Force
+          $hash = (Get-FileHash -Path 'MN-Sonara-Windows-x64.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+          "MN-Sonara-Windows-x64.exe  $hash" | Set-Content -Path 'SHA256SUMS-Windows.txt'
+          Write-Output "Installer size: $($installer.Length) bytes"
+          Write-Output "Installer SHA-256: $hash"
+
+      - name: Upload Windows files for the combined release job
+        uses: actions/upload-artifact@v4
+        with:
+          name: mn-sonara-windows-release-assets
+          path: |
+            MN-Sonara-Windows-x64.exe
+            SHA256SUMS-Windows.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Build signed Android APK and publish both platform assets
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${ inputs.release_tag || github.ref_name }
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${ inputs.release_tag || github.ref }
+
+      - name: Validate aligned Android and Windows versions
         shell: bash
         run: |
           set -euo pipefail
@@ -40,12 +165,17 @@ jobs:
             exit 1
           fi
           APP_VERSION="$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          DESKTOP_VERSION="$(sed -nE 's/^version=([^[:space:]]+).*/\1/p' desktop/src/main/resources/desktop-version.properties | head -n 1)"
           if [[ -z "$APP_VERSION" || "$RELEASE_TAG" != "v$APP_VERSION" ]]; then
-            echo "::error::Tag $RELEASE_TAG does not match app versionName $APP_VERSION"
+            echo "::error::Tag $RELEASE_TAG does not match Android versionName $APP_VERSION"
+            exit 1
+          fi
+          if [[ -z "$DESKTOP_VERSION" || "$RELEASE_TAG" != "v$DESKTOP_VERSION" ]]; then
+            echo "::error::Tag $RELEASE_TAG does not match desktop version $DESKTOP_VERSION"
             exit 1
           fi
 
-      - name: Set up JDK
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -65,10 +195,10 @@ jobs:
       - name: Restore existing release signing key
         shell: bash
         env:
-          KEYSTORE_B64: ${{ secrets.SONARA_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.SONARA_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.SONARA_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.SONARA_KEY_PASSWORD }}
+          KEYSTORE_B64: ${ secrets.SONARA_KEYSTORE_BASE64 }
+          STORE_PASSWORD: ${ secrets.SONARA_STORE_PASSWORD }
+          KEY_ALIAS: ${ secrets.SONARA_KEY_ALIAS }
+          KEY_PASSWORD: ${ secrets.SONARA_KEY_PASSWORD }
         run: |
           set -euo pipefail
           for name in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
@@ -86,13 +216,13 @@ jobs:
             printf 'keyPassword=%s\n' "$KEY_PASSWORD"
           } > signing.properties
 
-      - name: Run release checks
+      - name: Run Android release checks
         run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:testDebugUnitTest :app:lintDebug :app:compileDebugAndroidTestKotlin
 
-      - name: Build signed minified release APK
+      - name: Build signed minified Android APK
         run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:assembleRelease
 
-      - name: Verify APK signature and prepare stable release assets
+      - name: Verify APK signature and prepare stable Android asset
         shell: bash
         run: |
           set -euo pipefail
@@ -108,23 +238,48 @@ jobs:
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" apksigner-verification.txt
           cp "$APK" MN-Sonara-Android.apk
           sha256sum MN-Sonara-Android.apk > SHA256SUMS.txt
-          cat > release-notes.md <<EOF
-          ## MN Sonara Android release
 
-          Tag: $RELEASE_TAG
+      - name: Download the Windows installer without publishing its ZIP wrapper
+        uses: actions/download-artifact@v4
+        with:
+          name: mn-sonara-windows-release-assets
+          path: windows-release-assets
+
+      - name: Confirm both direct release files are ready
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s MN-Sonara-Android.apk
+          test -s windows-release-assets/MN-Sonara-Windows-x64.exe
+          test -s SHA256SUMS.txt
+          test -s windows-release-assets/SHA256SUMS-Windows.txt
+          file windows-release-assets/MN-Sonara-Windows-x64.exe | grep -q 'PE32'
+
+      - name: Prepare combined release notes
+        shell: bash
+        run: |
+          cat > release-notes.md <<EOF
+          ## MN Sonara $RELEASE_TAG
+
+          One versioned release with separate native downloads for Android and Windows x64.
+
+          ### Downloads
+          - Android: MN-Sonara-Android.apk — signed with the existing MN ZONEX Dev Android release certificate.
+          - Windows x64: MN-Sonara-Windows-x64.exe — direct Windows installer; no ZIP extraction required.
+          - SHA256SUMS.txt and SHA256SUMS-Windows.txt contain platform-specific SHA-256 checksums.
 
           ### Included
-          - YouTube Music catalogue discovery, online streaming and the existing offline-download workflow.
-          - Local music library and offline playback, lyrics, playlists and existing player/audio controls.
-          - Release-only update checks and manual update checks in Settings. Android's package installer requires user approval.
+          - Android: YouTube Music catalogue discovery, online streaming and the existing offline-download workflow; local library, lyrics, playlists and player controls.
+          - Windows: desktop-first library/search, local folder scanning, online playback, the existing offline-download workflow, playlists, queue, lyrics and desktop audio controls.
+          - Windows installer bundles the verified VLC x64 runtime; no separate VLC installation is required.
 
           ### Verification
-          - Unit tests, Android lint and instrumentation-test source compilation completed in this workflow.
-          - Minified release APK built and verified with APK Signature Scheme v2.
-          - Existing MN ZONEX Dev Android signing certificate fingerprint verified.
-          - SHA-256 checksum is provided as SHA256SUMS.txt.
+          - Android unit tests, lint and instrumentation-test source compilation completed in this workflow.
+          - Android minified release APK built and verified with APK Signature Scheme v2 and the existing MN ZONEX Dev signing fingerprint.
+          - Windows desktop unit tests passed and the Windows x64 installer was packaged on a Windows runner.
+          - Both release assets include GitHub SHA-256 digests; platform checksum manifests are attached.
 
-          Full physical-device regression and Macrobenchmark testing are not claimed by this hosted workflow.
+          The Windows installer is not yet signed with a publicly trusted Authenticode certificate. Windows SmartScreen may display an unknown-publisher warning. Physical device playback and a clean-machine Windows installation test are not claimed by this hosted workflow.
 
           ### Service note
           YouTube Music integration is unofficial and may change as service endpoints change. Sonara is not endorsed by YouTube. Users and redistributors should review applicable service terms and content rights.
@@ -134,20 +289,23 @@ jobs:
           Licence: GPL-3.0-only.
           EOF
 
-      - name: Publish GitHub Release and upload APK
+      - name: Publish one combined GitHub Release with direct APK and EXE assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          name: MN Sonara ${{ env.RELEASE_TAG }}
+          tag_name: ${ env.RELEASE_TAG }
+          name: MN Sonara ${ env.RELEASE_TAG }
           body_path: release-notes.md
           draft: false
           prerelease: false
           make_latest: true
+          overwrite_files: true
           fail_on_unmatched_files: true
           files: |
             MN-Sonara-Android.apk
             SHA256SUMS.txt
+            windows-release-assets/MN-Sonara-Windows-x64.exe
+            windows-release-assets/SHA256SUMS-Windows.txt
 
-      - name: Remove temporary signing material
+      - name: Remove temporary Android signing material
         if: always()
         run: rm -f sonara-release.jks signing.properties
