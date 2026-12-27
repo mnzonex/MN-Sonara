@@ -1,0 +1,153 @@
+name: Android Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to build and publish (for example v0.1.8)
+        required: true
+        default: v0.1.8
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sonara-android-release-${{ github.event.inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, verify and publish signed Android APK
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+
+      - name: Validate release tag and source version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag: $RELEASE_TAG"
+            exit 1
+          fi
+          APP_VERSION="$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          if [[ -z "$APP_VERSION" || "$RELEASE_TAG" != "v$APP_VERSION" ]]; then
+            echo "::error::Tag $RELEASE_TAG does not match app versionName $APP_VERSION"
+            exit 1
+          fi
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK components
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Restore existing release signing key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.SONARA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.SONARA_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SONARA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SONARA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing required Actions secret for $name"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > sonara-release.jks
+          test -s sonara-release.jks
+          {
+            printf 'storeFile=sonara-release.jks\n'
+            printf 'storePassword=%s\n' "$STORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+          } > signing.properties
+
+      - name: Run release checks
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:testDebugUnitTest :app:lintDebug :app:compileDebugAndroidTestKotlin
+
+      - name: Build signed minified release APK
+        run: ./gradlew --no-daemon --no-parallel --max-workers=2 :app:assembleRelease
+
+      - name: Verify APK signature and prepare stable release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" | tee apksigner-verification.txt
+          ACTUAL_FINGERPRINT="$(sed -nE 's/.*Signer #1 certificate SHA-256 digest: ([0-9A-Fa-f]+).*/\1/p' apksigner-verification.txt | tr '[:upper:]' '[:lower:]' | head -n 1)"
+          EXPECTED_FINGERPRINT="5d9b7a36b72ecc362acf6a59aed3e89f5ae71185cf3107663fac0c72a26365c6"
+          if [[ "$ACTUAL_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]]; then
+            echo "::error::APK was not signed by the existing Sonara release certificate."
+            exit 1
+          fi
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" apksigner-verification.txt
+          cp "$APK" MN-Sonara-Android.apk
+          sha256sum MN-Sonara-Android.apk > SHA256SUMS.txt
+          cat > release-notes.md <<EOF
+          ## MN Sonara Android release
+
+          Tag: $RELEASE_TAG
+
+          ### Included
+          - YouTube Music catalogue discovery, online streaming and the existing offline-download workflow.
+          - Local music library and offline playback, lyrics, playlists and existing player/audio controls.
+          - Release-only update checks and manual update checks in Settings. Android's package installer requires user approval.
+
+          ### Verification
+          - Unit tests, Android lint and instrumentation-test source compilation completed in this workflow.
+          - Minified release APK built and verified with APK Signature Scheme v2.
+          - Existing MN ZONEX Dev Android signing certificate fingerprint verified.
+          - SHA-256 checksum is provided as SHA256SUMS.txt.
+
+          Full physical-device regression and Macrobenchmark testing are not claimed by this hosted workflow.
+
+          ### Service note
+          YouTube Music integration is unofficial and may change as service endpoints change. Sonara is not endorsed by YouTube. Users and redistributors should review applicable service terms and content rights.
+
+          ### Source and licence
+          Source: https://github.com/mnzonex/MN-Sonara/tree/$RELEASE_TAG
+          Licence: GPL-3.0-only.
+          EOF
+
+      - name: Publish GitHub Release and upload APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: MN Sonara ${{ env.RELEASE_TAG }}
+          body_path: release-notes.md
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: |
+            MN-Sonara-Android.apk
+            SHA256SUMS.txt
+
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f sonara-release.jks signing.properties
