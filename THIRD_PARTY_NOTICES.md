@@ -43,6 +43,31 @@ These files retain source/provenance headers. They were package-renamed and modi
 
 NewPipe Extractor is consumed as a Gradle dependency; the library is not copied wholesale into Sonara's source tree. Review its upstream repository and license when changing the pinned version.
 
+### VideoLAN VLC / libVLC Windows runtime
+
+- Upstream project: https://www.videolan.org/vlc/ and https://github.com/videolan/vlc.
+- Windows x64 runtime: VLC 3.0.24, distributed by VideoLAN as the original win64 ZIP archive: https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip.
+- Upstream SHA-256 for that archive: fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323. The Windows Desktop CI workflow verifies this checksum before extracting the runtime.
+- The desktop app uses the libVLC engine through vlcj. VideoLAN identifies libVLC as LGPLv2-or-later, while VLC and some individual modules/plugins have GPLv2-or-later terms; component licenses can differ. Retain the complete upstream runtime directory and every accompanying COPYING/LICENSE/notice file when packaging it.
+- Corresponding upstream source: https://download.videolan.org/pub/videolan/vlc/3.0.24/vlc-3.0.24.tar.xz. VideoLAN's legal guidance explains redistribution obligations and warns that some modules remain GPL-licensed: https://docs.videolan.me/vlc-user/en/support/faq/legalconcerns.html.
+- The VLC runtime is distributed unmodified; Sonara does not claim ownership of VLC or endorsement by VideoLAN.
+
+### vlcj
+
+- Project: https://github.com/caprica/vlcj
+- Dependency: uk.co.caprica:vlcj:4.12.1.
+- License: GNU General Public License v3.0 or later (GPL-3.0-or-later).
+- Use: Java/JNA binding used by the Windows desktop audio engine to call libVLC.
+- Upstream license: https://github.com/caprica/vlcj/blob/master/doc/README.LICENSE.
+
+### jaudiotagger
+
+- Project: https://bitbucket.org/ijabz/jaudiotagger.
+- Dependency: net.jthink:jaudiotagger:3.0.1.
+- License: GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later).
+- Use: read local audio metadata while scanning Windows music folders.
+- Retain the LGPL notice with desktop distributions; the Windows Desktop CI workflow includes the LGPL-2.1 license text in the packaged common resources.
+
 ## Icons and assets
 
 ### Phosphor Icons

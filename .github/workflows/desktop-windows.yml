@@ -1,0 +1,144 @@
+name: Windows Desktop CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'app/src/main/java/com/mnzonex/sonara/domain/model/**'
+      - 'app/src/main/java/com/mnzonex/sonara/source/**'
+      - 'app/src/main/java/com/mnzonex/sonara/feature/player/lyrics/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/desktop-windows.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'app/src/main/java/com/mnzonex/sonara/domain/model/**'
+      - 'app/src/main/java/com/mnzonex/sonara/source/**'
+      - 'app/src/main/java/com/mnzonex/sonara/feature/player/lyrics/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/desktop-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonara-desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Test and package MN Sonara for Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Install WiX Toolset 3
+        shell: pwsh
+        run: |
+          choco install wixtoolset --version=3.14.1.20250415 -y --no-progress
+          $wixBin = 'C:\Program Files (x86)\WiX Toolset v3.14\bin'
+          if (!(Test-Path (Join-Path $wixBin 'candle.exe')) -or !(Test-Path (Join-Path $wixBin 'light.exe'))) {
+            throw 'WiX Toolset 3 compiler tools were not found after installation.'
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $wixBin
+
+      - name: Download and verify the VLC x64 runtime
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'vlc-3.0.24-win64.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'vlc-3.0.24-extracted'
+          $url = 'https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip'
+          $expectedSha256 = 'fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323'
+
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actualSha256 = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "VLC archive checksum mismatch. Expected $expectedSha256; got $actualSha256."
+          }
+
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $libVlc = Get-ChildItem -Path $extract -Filter 'libvlc.dll' -File -Recurse | Select-Object -First 1
+          if ($null -eq $libVlc) {
+            throw 'The verified VLC archive did not contain libvlc.dll.'
+          }
+          $vlcRoot = $libVlc.Directory.FullName
+          if (!(Test-Path (Join-Path $vlcRoot 'plugins'))) {
+            throw 'The VLC plugins directory is missing from the runtime archive.'
+          }
+
+          $target = Join-Path $env:GITHUB_WORKSPACE 'desktop/resources/windows-x64/vlc'
+          New-Item -ItemType Directory -Path $target -Force | Out-Null
+          Copy-Item -Path (Join-Path $vlcRoot '*') -Destination $target -Recurse -Force
+          if (!(Test-Path (Join-Path $target 'libvlc.dll')) -or !(Test-Path (Join-Path $target 'plugins'))) {
+            throw 'The bundled VLC runtime was not staged correctly.'
+          }
+
+          $common = Join-Path $env:GITHUB_WORKSPACE 'desktop/resources/common'
+          $licenses = Join-Path $common 'licenses'
+          New-Item -ItemType Directory -Path $licenses -Force | Out-Null
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'LICENSE') (Join-Path $licenses 'GPL-3.0.txt')
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'THIRD_PARTY_NOTICES.md') (Join-Path $common 'THIRD_PARTY_NOTICES.md')
+          $lgpl = Join-Path $licenses 'LGPL-2.1.txt'
+          Invoke-WebRequest -Uri 'https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt' -OutFile $lgpl
+          if ((Get-Item $lgpl).Length -lt 10000) {
+            throw 'The LGPL-2.1 license text was not downloaded correctly.'
+          }
+
+      - name: Run desktop unit tests and build the Windows installer
+        shell: pwsh
+        run: |
+          .\gradlew.bat --no-daemon --no-parallel --max-workers=2 :desktop:test :desktop:packageExe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare stable Windows artifact and checksum
+        shell: pwsh
+        run: |
+          $binaries = Join-Path $env:GITHUB_WORKSPACE 'desktop/build/compose/binaries'
+          $installer = Get-ChildItem -Path $binaries -Filter '*.exe' -File -Recurse |
+            Where-Object { $_.Name -like '*MN Sonara*.exe' -and $_.Name -notlike '*uninstall*' } |
+            Sort-Object Length -Descending |
+            Select-Object -First 1
+          if ($null -eq $installer -or $installer.Length -lt 5MB) {
+            throw 'The Compose Desktop Windows installer was not produced.'
+          }
+          $stableName = Join-Path $env:GITHUB_WORKSPACE 'MN-Sonara-Windows-x64.exe'
+          Copy-Item -Path $installer.FullName -Destination $stableName -Force
+          $hash = (Get-FileHash -Path $stableName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "MN-Sonara-Windows-x64.exe  $hash" | Set-Content -Path (Join-Path $env:GITHUB_WORKSPACE 'SHA256SUMS-Windows.txt')
+          Write-Output "Installer: $($installer.FullName)"
+          Write-Output "Size: $($installer.Length) bytes"
+          Write-Output "SHA-256: $hash"
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MN-Sonara-Windows-x64
+          path: |
+            MN-Sonara-Windows-x64.exe
+            SHA256SUMS-Windows.txt
+          if-no-files-found: error
+          retention-days: 14

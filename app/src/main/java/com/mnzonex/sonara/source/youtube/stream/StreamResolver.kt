@@ -339,8 +339,7 @@ class StreamResolver(
                 }
                 last = e
                 runCatching {
-                    android.util.Log.w(
-                        "SonaraStream",
+                    java.util.logging.Logger.getLogger("SonaraStream").warning(
                         "Stream route $route failed: ${e.javaClass.simpleName}: ${e.message?.take(180)}"
                     )
                 }
@@ -593,7 +592,7 @@ class StreamResolver(
         runCatching {
             val detail = if (stream == null) result else
                 "$result via=${stream.via} type=${stream.mimeType} bitrate=${stream.bitrate}"
-            android.util.Log.i("SonaraStream", "route=$route $detail")
+            java.util.logging.Logger.getLogger("SonaraStream").info("route=$route $detail")
         }
     }
     companion object {

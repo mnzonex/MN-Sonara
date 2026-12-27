@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "MN Sonara"
-include(":app", ":macrobenchmark")
+include(":app", ":macrobenchmark", ":desktop")

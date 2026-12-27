@@ -2,13 +2,14 @@
 
 <p align="center">
   <strong>A calm space for the music you love.</strong><br/>
-  A lightweight, Android-native music player by <strong>MN ZONEX Dev</strong>.
+  A desktop and mobile music player by <strong>MN ZONEX Dev</strong>.
 </p>
 
 <p align="center">
-  <strong>Platform:</strong> Android ·
-  <strong>Package:</strong> `com.mnzonex.sonara` ·
-  <strong>Current source version:</strong> `0.1.8` (version code `11`)
+  <strong>Platforms:</strong> Android · Windows x64 (desktop preview) ·
+  <strong>Android package:</strong> `com.mnzonex.sonara` ·
+  <strong>Android release:</strong> `0.1.8` (version code `11`) ·
+  <strong>Desktop source:</strong> `0.2.0` (pre-release)
 </p>
 
 ---
@@ -20,12 +21,12 @@
 
 ## What Sonara is
 
-MN Sonara is an Android music player built around two listening libraries in one interface:
+MN Sonara is a cross-device music player built around two listening libraries in one interface:
 
-- Music already indexed on the device, discovered through Android MediaStore.
+- Local music stored on the device: Android uses MediaStore; Windows scans folders selected by the user.
 - YouTube Music catalogue discovery and online playback through an unofficial, replaceable source integration.
 
-The Android app is local-first for device-library data. Favourites, playlists, play history, lyrics cache and listening statistics are stored in a local Room database. Sonara does not require a Sonara account, a cloud database or a media-upload service.
+The Android app is local-first for device-library data. Favourites, playlists, play history, lyrics cache and listening statistics are stored in a local Room database. The Windows desktop preview stores its local preferences, favourites, playlists and recent-play history on the PC. Sonara does not require a Sonara account, a cloud database or a media-upload service.
 
 ## Features
 
@@ -85,17 +86,17 @@ The Android app is local-first for device-library data. Favourites, playlists, p
 | Area | Implementation |
 |---|---|
 | Language | Kotlin |
-| UI | Jetpack Compose + Material 3 |
-| Playback | AndroidX Media3 / ExoPlayer / MediaSession |
-| Local database | Room |
-| Device library | Android MediaStore + ContentObserver |
+| UI | Android: Jetpack Compose + Material 3; Windows: Compose Multiplatform + Material 3 |
+| Playback | Android: Media3 / ExoPlayer / MediaSession; Windows: vlcj + libVLC |
+| Local storage | Android: Room; Windows: local Java Preferences for desktop metadata and preferences |
+| Library | Android MediaStore + ContentObserver; Windows user-selected folder scanning + jaudiotagger |
 | Catalogue | Adapted YouTube Music InnerTube client and Sonara provider adapter |
 | Stream extraction | NewPipe Extractor plus InnerTube fallbacks |
 | Network | OkHttp |
 | JSON | Kotlin Serialization |
 | Artwork | Coil |
 | Background work | Kotlin Coroutines, Flow and Android WorkManager |
-| Tests | JUnit, AndroidX Test, Room migration tests and Macrobenchmark |
+| Tests | Android JUnit, AndroidX Test, Room migration tests and Macrobenchmark; desktop JUnit updater tests |
 
 ### Package boundaries
 
@@ -114,8 +115,8 @@ The Android app is local-first for device-library data. Favourites, playlists, p
 
 ### Requirements
 
-- Android Studio with JDK 17.
-- Android SDK Platform 36 and matching Build Tools.
+- Android build: Android Studio with JDK 17, Android SDK Platform 36 and matching Build Tools.
+- Windows desktop build: JDK 21 and WiX Toolset 3.14.1.
 - Windows: use `gradlew.bat`; macOS/Linux: use `./gradlew`.
 
 The committed Gradle Wrapper is the build authority.
@@ -133,6 +134,17 @@ Run from the repository root:
 ```
 
 The release build requires a local `signing.properties` file that points to your own release keystore. Copy `signing.properties.example` and configure it locally. Never commit the keystore or passwords.
+
+### Windows desktop preview
+
+The desktop module needs JDK 21. Run its source compilation and unit tests with:
+
+```powershell
+.\gradlew.bat :desktop:test
+.\gradlew.bat :desktop:compileKotlin
+```
+
+The Windows installer is built by [Windows Desktop CI](.github/workflows/desktop-windows.yml). That workflow installs WiX, downloads and checksum-verifies the official VLC runtime, bundles its notices and creates the unsigned Windows EXE Actions artifact. See [docs/WINDOWS-DESKTOP.md](docs/WINDOWS-DESKTOP.md) for its runtime, update and verification details.
 
 ### Physical-device verification
 
@@ -158,6 +170,25 @@ Also perform a manual device test for permissions, local scanning, library persi
 - Debug, Perf and Benchmark variants do not run the public updater.
 
 A release must include release notes, the signed APK and the corresponding source for that exact build. Keep the source archive and dependency notices accessible with the release. See [docs/RELEASE-GUIDE.md](docs/RELEASE-GUIDE.md).
+
+## Windows desktop preview
+
+A Windows desktop companion is being built in the same repository with Compose Multiplatform. It reuses the shared Kotlin track model, YouTube Music catalogue client, stream resolver, and lyrics parsers/providers from the Android source rather than maintaining a separate music-source implementation.
+
+The desktop preview currently includes a Windows-oriented library/search layout, local music-folder scanning, YouTube Music discovery/search, online playback, the existing offline-download path, favourites, playlists, recent-play history, a playback queue, lyrics and desktop audio controls. Some Android-only integrations do not map directly to Windows; Android notifications/MediaSession, MediaStore/Room, and the Android-specific audio effects are not claimed as desktop features.
+
+### Windows build
+
+- Workflow: [Windows Desktop CI](.github/workflows/desktop-windows.yml).
+- Target: Windows x64 installer (MN-Sonara-Windows-x64.exe).
+- Build toolchain: JDK 21 and WiX Toolset 3.
+- The workflow downloads the official VLC 3.0.24 Windows x64 runtime, verifies its upstream SHA-256 checksum, and bundles the runtime so the user does not need to install VLC separately. Its original license and notice files are retained in the packaged runtime.
+- The desktop updater checks the same public GitHub Releases feed, requires the exact MN-Sonara-Windows-x64.exe asset and a GitHub SHA-256 digest, verifies the downloaded executable, and opens the installer only after the user selects Install.
+- The Android latest-release asset remains MN-Sonara-Android.apk. The first stable combined release must carry both assets with one aligned release version; do not publish a Windows-only latest release while Android is still on an older version.
+
+The desktop preview also exposes the Windows VLC equalizer presets (Original, Warm, Vocal, Bass, Bright), Bass Boost, Volume Lift and the optional VLC spatializer filter. Mixer choices are saved locally. See [the Windows desktop notes](docs/WINDOWS-DESKTOP.md) for the build/runtime and updater details.
+
+The Windows desktop build is currently a pre-release source/build target, not a published stable desktop release. CI artifacts are not code-signed with a trusted Windows Authenticode certificate yet; do not describe them as SmartScreen-trusted or publisher-verified.
 
 ## Privacy and service limitations
 
