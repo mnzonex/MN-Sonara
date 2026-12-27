@@ -7,12 +7,13 @@ Updated: 27 December 2026.
 - Source repository: https://github.com/mnzonex/MN-Sonara
 - Default branch: `main`
 - Application ID: `com.mnzonex.sonara`
-- Current source version: `0.1.8` (versionCode `11`)
+- Combined release target: `0.2.0` (Android versionCode `12`; desktop version `0.2.0`)
 - Stable Android asset name: `MN-Sonara-Android.apk`
-- Stable APK URL: `https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk`
+- Stable Android APK URL: `https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk`
+- Stable Windows EXE URL: `https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe`
 - Local Release output: `app/build/outputs/apk/release/app-release.apk`
 
-### Verified local Android build — 27 December 2026
+### Previous verified Android build baseline — v0.1.8 (27 December 2026)
 
 | Check | Result |
 |---|---|
@@ -80,27 +81,31 @@ After the tested source and APK are ready:
 1. Review the source diff and commit the intended changes to `main`.
 2. Push the reviewed commit to `origin/main`.
 3. Re-run unit tests, lint, instrumentation compilation, APK builds and the relevant physical-device checks against that commit.
-4. Create a tag that matches the app version, prefixed with `v` (for this build: `v0.1.8`).
-5. Create a normal stable GitHub Release in `mnzonex/MN-Sonara`; do not mark it as a draft or pre-release.
-6. Attach the signed APK with the exact stable filename `MN-Sonara-Android.apk`. Do not put the version in this asset filename; use the version tag and release title instead.
-7. Include release notes, APK SHA-256, known limitations and a link to the exact source tag/commit. The corresponding source and all required license/third-party notices must be available from the same public repository.
-8. Confirm the latest release metadata endpoint and APK asset URL work from a clean, unauthenticated client.
+4. Create a tag that matches both platform versions, prefixed with `v` (for this build: `v0.2.0`).
+5. Run [MN Sonara Combined Release](../.github/workflows/android-release.yml) for that tag. It builds the Windows x64 installer and signed Android APK on separate runners, then publishes one stable release only after both jobs pass.
+6. Confirm the release contains `MN-Sonara-Android.apk`, `MN-Sonara-Windows-x64.exe`, `SHA256SUMS.txt` and `SHA256SUMS-Windows.txt`. The EXE is uploaded directly as a Release asset; the temporary Actions artifact ZIP is not published.
+7. Include release notes, both SHA-256 manifests, known limitations and a link to the exact source tag/commit. The corresponding source and all required license/third-party notices must be available from the same public repository.
+8. Confirm the latest release metadata endpoint and both direct asset URLs work from a clean, unauthenticated client.
 
-The updater requests release metadata from:
+Both platform updaters request release metadata from:
 
 `https://api.github.com/repos/mnzonex/MN-Sonara/releases/latest`
 
-The download link is intentionally stable across all releases:
+The Android download link is intentionally stable across all releases:
 
 `https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk`
 
-The repository is already public, so the latest-release API and fixed APK URL are available without authentication. Do not embed a personal GitHub token in the application.
+The Windows installer has its own direct latest-download URL:
+
+`https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe`
+
+Both assets live in the same combined release. Android selects only the APK; Windows selects only the EXE. The repository is public, so both URLs work without authentication. Do not embed a personal GitHub token in either application.
 
 ## How in-app updates work
 
 - The signed Release build checks for a newer stable release at most once per 24 hours after onboarding.
 - Users can also choose Settings → App Updates → Check for updates.
-- The updater requires the exact `MN-Sonara-Android.apk` asset on a tagged stable release, downloads through the stable latest-release URL into Sonara's private cache, validates APK ZIP signature/size and checks the GitHub asset SHA-256 digest when supplied.
+- The Android updater requires the exact `MN-Sonara-Android.apk` asset on a tagged stable release, downloads through its stable latest-release URL into Sonara's private cache, validates APK ZIP signature/size and checks the GitHub asset SHA-256 digest when supplied.
 - Sonara opens Android's package installer. Android requires the user to allow installation from Sonara and approve the update; Sonara cannot silently install a normal APK.
 - Android verifies that the incoming APK has the same signing certificate as the installed app before replacing it.
 - Debug, Perf and Benchmark variants intentionally do not call the public updater.
@@ -122,3 +127,14 @@ This checklist is an engineering/release guide, not legal advice.
 5. Run tests, lint, compile instrumentation tests and build Perf/Release variants.
 6. Complete physical-device regression and verify install-over-update with the retained key.
 7. Publish the signed APK and corresponding source from the same commit/tag.
+
+
+## Windows installer release and direct download
+
+The Windows desktop updater reads the same latest stable release metadata but selects only `MN-Sonara-Windows-x64.exe`. Its stable public URL is:
+
+`https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe`
+
+The combined release workflow builds the installer on `windows-latest`, runs desktop unit tests and packages the native installer. The installer is transferred between workflow jobs as a temporary Actions artifact, then extracted and uploaded as the raw `.exe` file. GitHub's temporary artifact ZIP is never attached to the public release.
+
+The Windows updater verifies the GitHub release asset size, PE executable signature (MZ header) and SHA-256 digest before offering the installer to the user. A trusted Authenticode publisher certificate is not configured yet, so Windows SmartScreen may show an unknown-publisher warning.

@@ -66,6 +66,12 @@ class DesktopUpdateManagerTest {
           "body": "Desktop update",
           "assets": [
             {
+              "name": "MN-Sonara-Android.apk",
+              "browser_download_url": "https://github.com/mnzonex/MN-Sonara/releases/download/v0.3.0/MN-Sonara-Android.apk",
+              "size": 1234567,
+              "digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+            },
+            {
               "name": "$assetName",
               "browser_download_url": "$url",
               "size": 10485760,
