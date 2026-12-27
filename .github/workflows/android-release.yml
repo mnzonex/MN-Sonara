@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sonara-combined-release-${ github.event.inputs.release_tag || github.ref_name }
+  group: sonara-combined-release-${{ github.event.inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -25,12 +25,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 50
     env:
-      RELEASE_TAG: ${ inputs.release_tag || github.ref_name }
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
     steps:
       - name: Check out release source
         uses: actions/checkout@v4
         with:
-          ref: ${ inputs.release_tag || github.ref }
+          ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Validate Windows release version
         shell: pwsh
@@ -149,12 +149,12 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_TAG: ${ inputs.release_tag || github.ref_name }
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
     steps:
       - name: Check out release source
         uses: actions/checkout@v4
         with:
-          ref: ${ inputs.release_tag || github.ref }
+          ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Validate aligned Android and Windows versions
         shell: bash
@@ -195,10 +195,10 @@ jobs:
       - name: Restore existing release signing key
         shell: bash
         env:
-          KEYSTORE_B64: ${ secrets.SONARA_KEYSTORE_BASE64 }
-          STORE_PASSWORD: ${ secrets.SONARA_STORE_PASSWORD }
-          KEY_ALIAS: ${ secrets.SONARA_KEY_ALIAS }
-          KEY_PASSWORD: ${ secrets.SONARA_KEY_PASSWORD }
+          KEYSTORE_B64: ${{ secrets.SONARA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.SONARA_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SONARA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SONARA_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           for name in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
@@ -292,8 +292,8 @@ jobs:
       - name: Publish one combined GitHub Release with direct APK and EXE assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${ env.RELEASE_TAG }
-          name: MN Sonara ${ env.RELEASE_TAG }
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: MN Sonara ${{ env.RELEASE_TAG }}
           body_path: release-notes.md
           draft: false
           prerelease: false
