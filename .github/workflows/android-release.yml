@@ -25,12 +25,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 50
     env:
-      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
     steps:
       - name: Check out release source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          ref: ${{ github.event.inputs.release_tag || github.ref }}
 
       - name: Validate Windows release version
         shell: pwsh
@@ -149,12 +149,12 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
     steps:
       - name: Check out release source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          ref: ${{ github.event.inputs.release_tag || github.ref }}
 
       - name: Validate aligned Android and Windows versions
         shell: bash
@@ -290,7 +290,7 @@ jobs:
           EOF
 
       - name: Publish one combined GitHub Release with direct APK and EXE assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: MN Sonara ${{ env.RELEASE_TAG }}
