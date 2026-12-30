@@ -860,7 +860,93 @@
 
 
   <style>
-    /* Give the automatic-update panel a little more room after the app previews. */
+    /* Smooth entrance on the first page load. */
+    html.js body {
+      animation: sonara-page-enter .58s cubic-bezier(.2,.75,.25,1) both;
+    }
+    @keyframes sonara-page-enter {
+      from { opacity: 0; transform: translateY(7px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Larger, lower and softly revealed app screenshots. */
+    .showcase-row { min-height: 400px; }
+    .showcase-media {
+      min-height: 350px;
+      display: grid !important;
+      place-items: center !important;
+    }
+    .showcase-media img {
+      width: min(100%, 470px) !important;
+      height: 330px !important;
+      max-height: 340px !important;
+      position: relative !important;
+      top: 18px !important;
+      margin: auto !important;
+      object-fit: contain !important;
+      object-position: center center !important;
+      opacity: 1;
+      transform: translateY(18px) scale(1.06);
+      transition: opacity .72s ease, transform .82s cubic-bezier(.2,.8,.2,1) !important;
+      will-change: opacity, transform;
+    }
+    html.js .showcase-media img {
+      opacity: 0;
+      transform: translateY(30px) scale(1.015);
+    }
+    html.js .showcase-media img.is-loaded {
+      opacity: 1;
+      transform: translateY(18px) scale(1.06);
+    }
+    html.js .showcase-row:hover .showcase-media img.is-loaded {
+      transform: translateY(18px) scale(1.085);
+    }
+
+    @media (max-width: 900px) {
+      .showcase-row { min-height: 350px; }
+      .showcase-media { min-height: 300px; }
+      .showcase-media img {
+        width: min(100%, 400px) !important;
+        height: 280px !important;
+        max-height: 290px !important;
+      }
+      html.js .showcase-media img.is-loaded {
+        transform: translateY(14px) scale(1.045);
+      }
+    }
+    @media (max-width: 700px) {
+      .showcase-row { min-height: 0; }
+      .showcase-media { min-height: 255px !important; }
+      .showcase-media img {
+        width: min(100%, 350px) !important;
+        height: 240px !important;
+        max-height: 250px !important;
+        top: 14px !important;
+        transform: translateY(14px) scale(1.035);
+      }
+      html.js .showcase-media img {
+        transform: translateY(24px) scale(1);
+      }
+      html.js .showcase-media img.is-loaded {
+        transform: translateY(14px) scale(1.035);
+      }
+      html.js .showcase-row:hover .showcase-media img.is-loaded {
+        transform: translateY(14px) scale(1.05);
+      }
+      .update-section { margin-top: 42px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html.js body { animation: none !important; }
+      .showcase-media img,
+      html.js .showcase-media img,
+      html.js .showcase-media img.is-loaded {
+        opacity: 1 !important;
+        transform: none !important;
+        transition: none !important;
+        will-change: auto;
+      }
+    }
+  </style>
     .update-section { margin-top: clamp(44px, 5vw, 62px); }
 
     /* Larger screenshots, centred both vertically and horizontally in each preview card. */

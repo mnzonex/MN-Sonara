@@ -1,5 +1,22 @@
 (function(){
   "use strict";
+  document.documentElement.classList.add("js");
+
+  // Reveal the app-preview screenshots only after their images are ready.
+  var showcaseImages=document.querySelectorAll(".showcase-media img");
+  showcaseImages.forEach(function(img){
+    function revealImage(){
+      window.requestAnimationFrame(function(){
+        img.classList.add("is-loaded");
+      });
+    }
+    if(img.complete&&img.naturalWidth>0){
+      revealImage();
+    }else{
+      img.addEventListener("load",revealImage,{once:true});
+      img.addEventListener("error",revealImage,{once:true});
+    }
+  });
   var menuButton=document.getElementById("menu-toggle");
   var menu=document.getElementById("nav-links");
   if(menuButton&&menu){
