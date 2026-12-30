@@ -406,24 +406,34 @@
       .screen-frame { transform: none; }
     }
 
-    /* The mini-player belongs with the compact playback feature, not over the hero. */
-    .feature-card-widget {
+    /* Compact playback preview sits with the app screenshots instead of a feature tile. */
+    .showcase-widget {
+      width: min(860px, 100%);
+      margin: 42px auto 0;
+      padding: 16px 28px;
       display: flex;
       align-items: center;
-      gap: 12px;
+      justify-content: center;
+      gap: clamp(22px, 4vw, 42px);
+      border: 1px solid rgba(255,255,255,.075);
+      border-radius: 20px;
+      background: linear-gradient(105deg, rgba(185,154,255,.055), rgba(255,255,255,.018));
     }
-    .feature-card-widget .feature-card-copy { min-width: 0; flex: 1 1 auto; }
-    .feature-card-widget .feature-icon { margin-bottom: 16px; }
-    .feature-card-widget .widget-preview {
-      width: clamp(94px, 33%, 145px);
+    .showcase-widget img {
+      width: clamp(210px, 36%, 330px);
+      max-height: 118px;
       height: auto;
-      flex: 0 0 auto;
+      flex: 0 1 auto;
       object-fit: contain;
       mix-blend-mode: lighten;
-      filter: drop-shadow(0 12px 20px rgba(0,0,0,.32));
+      filter: drop-shadow(0 12px 22px rgba(0,0,0,.3));
       -webkit-mask-image: none;
       mask-image: none;
     }
+    .showcase-widget-copy { max-width: 370px; }
+    .showcase-widget-copy .section-kicker { margin-bottom: 7px; }
+    .showcase-widget-copy h3 { margin: 0 0 5px; font-size: 1.1rem; }
+    .showcase-widget-copy p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.7; }
 
     /* Two larger previews on the first row, with the library preview centered below. */
     .showcase {
@@ -436,14 +446,14 @@
     .showcase .shot { min-width: 0; }
     .showcase .shot-top img {
       width: 100%;
-      max-height: 370px;
+      max-height: 410px;
       object-fit: contain;
     }
     .showcase .shot-bottom {
       grid-column: 1 / -1;
       width: min(74%, 840px);
       justify-self: center;
-      margin-top: 18px;
+      margin-top: 36px;
     }
     .showcase .shot-bottom img {
       width: 100%;
@@ -579,12 +589,22 @@
     @keyframes download-check-in { from { opacity: 0; transform: scale(.65) rotate(-12deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
 
     @media (max-width: 640px) {
-      .feature-card-widget { align-items: center; gap: 8px; }
-      .feature-card-widget .widget-preview { width: clamp(88px, 31%, 118px); }
       .showcase { grid-template-columns: 1fr; row-gap: 25px; }
-      .showcase .shot-bottom { grid-column: auto; width: 100%; margin-top: 0; }
-      .showcase .shot-top img { max-height: 330px; }
-      .showcase .shot-bottom img { max-height: 360px; }
+      .showcase .shot-bottom { grid-column: auto; width: 100%; margin-top: 22px; }
+      .showcase .shot-top img { max-height: 350px; }
+      .showcase .shot-bottom img { max-height: 380px; }
+      .showcase-widget {
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 28px;
+        padding: 15px 18px;
+        text-align: center;
+      }
+      .showcase-widget img {
+        width: min(100%, 320px);
+        max-height: 112px;
+      }
+      .showcase-widget-copy .section-kicker { margin-bottom: 5px; }
       .download-dialog { padding: 31px 22px 24px; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -633,10 +653,6 @@
           <span>Windows 10 / 11 x64</span>
           <span>No account required</span>
         </div>
-        <div class="version-line">
-          <span>Latest version</span>
-          <strong class="version-pill" data-version>v0.3.16</strong>
-        </div>
       </div>
 
       <div class="hero-visual" aria-label="MN Sonara application preview">
@@ -680,11 +696,11 @@
             <h3>Listen offline</h3>
             <p>Play music already on your device and keep supported online tracks available with the in-app download feature.</p>
           </article>
-          <article class="feature-card feature-card-widget"><div class="feature-card-copy">
+          <article class="feature-card">
             <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5H5v14h14v-3"/><path d="M9 15 19 5m-7 0h7v7"/></svg></div>
             <h3>Keep your place</h3>
             <p>Manage your Up Next queue, return to recent tracks and keep your listening experience organized.</p>
-          </div><img class="widget-preview" src="assets/pill.webp" alt="MN Sonara compact mini-player widget" loading="lazy"></article>
+          </article>
         </div>
       </div>
     </section>
@@ -719,6 +735,14 @@
             </div>
           </article>
         </div>
+        <article class="showcase-widget" aria-label="MN Sonara compact player preview">
+          <img src="assets/pill.webp" alt="MN Sonara compact mini-player widget" loading="lazy">
+          <div class="showcase-widget-copy">
+            <div class="section-kicker">Always within reach</div>
+            <h3>The compact player</h3>
+            <p>Keep your current track and playback controls close while you explore your music.</p>
+          </div>
+        </article>
       </div>
     </section>
 
