@@ -825,6 +825,39 @@
     }
   </style>
 
+
+  <style>
+    /* Nudge the main hero artwork slightly lower on every breakpoint. */
+    @media (min-width: 901px) {
+      .hero-visual { transform: translateY(44px) !important; }
+    }
+    @media (max-width: 900px) {
+      .hero-visual { transform: translateY(16px) !important; }
+    }
+    @media (max-width: 640px) {
+      .hero-visual { transform: translateY(14px) !important; }
+    }
+
+    /* Move each showcase screenshot lower inside its transparent image area. */
+    .showcase-row { min-height: 320px; }
+    .showcase-media { overflow: visible !important; }
+    .showcase-media img {
+      position: relative;
+      top: 15px;
+    }
+    .showcase-row:hover .showcase-media img {
+      transform: scale(1.035);
+    }
+    @media (max-width: 900px) {
+      .showcase-row { min-height: 300px; }
+      .showcase-media img { top: 12px; }
+    }
+    @media (max-width: 700px) {
+      .showcase-row { min-height: 0; }
+      .showcase-media img { top: 8px; }
+    }
+  </style>
+
 </head>
 <body>
   
