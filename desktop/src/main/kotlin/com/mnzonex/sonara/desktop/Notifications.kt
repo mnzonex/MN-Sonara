@@ -21,6 +21,7 @@ private fun friendly(raw: String): String {
     return when {
         "resolve host" in text || "timeout" in text || "timed out" in text || "failed to connect" in text ->
             "No connection. Check your internet and try again."
+        "decode" in text -> "This song could not be played. Check your connection and try again."
         "vlc" in text -> "The audio engine could not start. Check that VLC is installed. ($raw)"
         "space" in text -> "Not enough disk space."
         else -> raw

@@ -1,8 +1,8 @@
 # MN Sonara — current status and release roadmap
 
-**Updated:** 27 December 2026
+**Updated:** 30 December 2026
 **Branch:** `main`
-**Current release target:** 0.3.15 / Android version code 18 / Windows desktop version 0.3.15
+**Current release target:** 0.3.16 / Android version code 19 / Windows desktop version 0.3.16
 
 This document reflects the current source and the checks actually completed. Device-level checks and the complete performance matrix remain separate release caveats.
 
@@ -48,7 +48,7 @@ This document reflects the current source and the checks actually completed. Dev
 - Debug, Perf and Benchmark variants do not call the public updater.
 - Every release must attach the signed APK as `MN-Sonara-Android.apk`; the version belongs in the release tag/title, not the stable asset filename.
 
-## Earlier verification record (27 December 2026)
+## Earlier verification record (30 December 2026)
 
 | Check | Result |
 |---|---|

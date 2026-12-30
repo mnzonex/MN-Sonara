@@ -8,7 +8,7 @@
 <p align="center">
   <strong>Platforms:</strong> Android Â· Windows 10/11 x64<br/>
   <strong>Android package:</strong> `com.mnzonex.sonara`<br/>
-  <strong>Combined release target:</strong> 0.3.15 (Android version code 18)
+  <strong>Combined release target:</strong> 0.3.16 (Android version code 19)
 </p>
 
 ---
@@ -177,7 +177,7 @@ The Windows desktop app is built in the same repository with Compose Multiplatfo
 
 The Windows desktop app currently includes a Windows-oriented library/search layout, local music-folder scanning, YouTube Music discovery/search, online playback, the existing offline-download path, favourites, playlists, recent-play history, a playback queue, lyrics and desktop audio controls. Some Android-only integrations do not map directly to Windows; Android notifications/MediaSession, MediaStore/Room, and the Android-specific audio effects are not claimed as desktop features.
 
-The Windows desktop release target is 0.3.15. The built-in updater checks GitHub on app startup, downloads and verifies new installers automatically, retries temporary network failures with bounded backoff, and starts the quiet Windows installer after the app exits. Manual update check/download/install controls remain available in Settings.
+The Windows desktop release target is 0.3.16. The built-in updater checks GitHub on app startup, downloads and verifies new installers automatically, retries temporary network failures with bounded backoff, and starts the quiet Windows installer after the app exits. Settings retains a manual update check and shows download progress; a verified installer applies quietly when the app exits.
 
 ### Windows build
 
@@ -185,7 +185,7 @@ The Windows desktop release target is 0.3.15. The built-in updater checks GitHub
 - Target: Windows 10 and Windows 11, x64 installer (MN-Sonara-Windows-x64.exe). 32-bit Windows, Windows 7/8 and Windows ARM64 are not supported targets.
 - Build toolchain: JDK 21 and WiX Toolset 3. The installer is configured for per-user installation and does not require administrator privileges for the normal install path.
 - The workflow verifies the official VLC 3.0.24 Windows x64 archive SHA-256 and bundles a selected audio-only runtime subset (audio codecs, HTTP(S)/local access, equalizer, spatializer and Windows audio output). Unused GUI, video, subtitle, visualisation and server/casting plugins are omitted. Required upstream VLC notices and applicable licence texts are included. A separate VLC installation is not required.
-- The desktop updater checks the public GitHub Releases API on startup, accepts only the exact MN-Sonara-Windows-x64.exe release asset, validates its size, MZ header and SHA-256 digest, and downloads it automatically. It retries failed checks/downloads with a 15-second to 2-minute backoff and schedules a quiet installer launch after the app exits; Settings retains manual controls. Only successful stable-release checks update the 24-hour cache; failed HTTP/network responses do not, and legacy failure-cache timestamps are ignored.
+- The desktop updater checks the public GitHub Releases API on startup, accepts only the exact MN-Sonara-Windows-x64.exe release asset, validates its size, MZ header and SHA-256 digest, and downloads it automatically. It retries failed checks/downloads with a 15-second to 2-minute backoff and schedules a quiet installer launch after the app exits; Settings retains a manual update check and shows download progress. Only successful stable-release checks update the 24-hour cache; failed HTTP/network responses do not, and legacy failure-cache timestamps are ignored.
 - Stable direct downloads: [Android APK](https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk) Â· [Windows x64 installer](https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe). The links are separate even though both files belong to the same release.
 - Each combined stable release carries both `MN-Sonara-Android.apk` and `MN-Sonara-Windows-x64.exe` under one aligned version tag. Android and Windows update managers select only their own named asset from the shared release.
 

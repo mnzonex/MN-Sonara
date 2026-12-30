@@ -426,6 +426,8 @@ class DesktopAudioEngine {
         applyEqualizer()
     }
 
+    fun clearError() = _state.update { it.copy(error = null) }
+
     fun setVolume(value: Float) {
         volume = (value.coerceIn(0f, 1f) * 100).toInt()
         player?.audio()?.setVolume(volume)

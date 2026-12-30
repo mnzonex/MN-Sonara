@@ -97,6 +97,7 @@ data class DesktopUiState(
     val repeatMode: Int = 0,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val updateProgress: Float = 0f,
     val volume: Float = 1f,
     val equalizerPreset: DesktopEqPreset = DesktopEqPreset.ORIGINAL,
     val bassBoost: Float = 0f,
@@ -204,6 +205,8 @@ class DesktopAppModel {
         scope.launch {
             var lastCompletionCount = 0
             audioEngine.state.collectLatest { engine ->
+                if (engine.isPlaying && engine.positionMs > 3_000L) streamRetries = 0
+                if (engine.error != null && retryStream()) return@collectLatest
                 val trackFinished = engine.completionCount > lastCompletionCount
                 lastCompletionCount = engine.completionCount
                 _state.update {
@@ -715,6 +718,7 @@ class DesktopAppModel {
                         stream.headers["User-Agent"]?.let { add("--http-user-agent=" + it) }
                         stream.headers["Referer"]?.let { add("--http-referrer=" + it) }
                     }
+                    playingVia = videoId to stream.via
                     audioEngine.play(stream.url, options)
                     ytm.streamResolver.playing(videoId)
                 }
@@ -1090,17 +1094,7 @@ class DesktopAppModel {
                 val result = updateManager.check(force = true)
                 var done = result is DesktopUpdateResult.Current
                 if (result is DesktopUpdateResult.Available) {
-                    runCatching { updateManager.download(result.update) }.onSuccess { path ->
-                        pendingInstaller = path
-                        done = true
-                        _state.update {
-                            it.copy(
-                                availableUpdate = result.update,
-                                downloadedInstaller = path.toString(),
-                                updateStatusMessage = "MN Sonara ${result.update.version} is ready. It installs when you exit."
-                            )
-                        }
-                    }
+                    done = fetchUpdate(result.update)
                 }
                 delay(if (done) 24L * 60 * 60 * 1000 else wait)
                 wait = if (done) 15_000L else (wait * 2).coerceAtMost(120_000L)
@@ -1108,7 +1102,48 @@ class DesktopAppModel {
         }
     }
 
+    private val updateLock = java.util.concurrent.atomic.AtomicBoolean()
+
+    /** Downloads and verifies an update, reporting progress. It is installed when the app closes. */
+    private suspend fun fetchUpdate(update: DesktopUpdateInfo): Boolean {
+        if (!updateLock.compareAndSet(false, true)) return false
+        var shown = -1
+        _state.update {
+            it.copy(updateDownloading = true, updateProgress = 0f, updateStatusMessage = "Downloading MN Sonara ${update.version}…")
+        }
+        return try {
+            val path = updateManager.download(update) { fraction ->
+                val percent = (fraction * 100).toInt()
+                if (percent != shown) {
+                    shown = percent
+                    _state.update { it.copy(updateProgress = fraction.coerceIn(0f, 1f)) }
+                }
+            }
+            pendingInstaller = path
+            _state.update {
+                it.copy(
+                    updateDownloading = false,
+                    downloadedInstaller = path.toString(),
+                    updateStatusMessage = "MN Sonara ${update.version} is ready. It installs when you close the app."
+                )
+            }
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            _state.update {
+                it.copy(updateDownloading = false, updateStatusMessage = "Download paused. It will try again automatically.")
+            }
+            false
+        } finally {
+            updateLock.set(false)
+        }
+    }
+
+    val updateReady: Boolean get() = pendingInstaller != null
+
     fun checkForUpdates(force: Boolean = true) {
+        if (pendingInstaller != null || _state.value.updateDownloading) return
         if (_state.value.updateChecking) return
         _state.update {
             it.copy(
@@ -1120,12 +1155,9 @@ class DesktopAppModel {
         }
         scope.launch {
             when (val result = updateManager.check(force)) {
-                is DesktopUpdateResult.Available -> _state.update {
-                    it.copy(
-                        updateChecking = false,
-                        availableUpdate = result.update,
-                        updateStatusMessage = "MN Sonara ${result.update.version} is available."
-                    )
+                is DesktopUpdateResult.Available -> {
+                    _state.update { it.copy(updateChecking = false, availableUpdate = result.update) }
+                    fetchUpdate(result.update)
                 }
                 is DesktopUpdateResult.Current -> _state.update {
                     val localVersion = DesktopBuildInfo.version
@@ -1186,6 +1218,22 @@ class DesktopAppModel {
 
     fun dismissMessage() {
         _state.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+
+    private var playingVia: Pair<String, String>? = null
+    private var streamRetries = 0
+
+    /** A rejected stream URL is dropped and the song is fetched again from another source. */
+    private fun retryStream(): Boolean {
+        val track = _state.value.currentTrack ?: return false
+        val (videoId, via) = playingVia ?: return false
+        if (track.isLocal || !track.id.endsWith(videoId) || streamRetries >= 3) return false
+        streamRetries++
+        playingVia = null
+        ytm.streamResolver.forget(videoId, via)
+        audioEngine.clearError()
+        play(track, _state.value.queue, openPlayer = false)
+        return true
     }
 
     private var playJob: kotlinx.coroutines.Job? = null
@@ -1276,7 +1324,7 @@ class DesktopAppModel {
         fun request(url: String): String? = runCatching {
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", "MN Sonara/0.3.9 (Windows)")
+                .header("User-Agent", "MN Sonara/${DesktopBuildInfo.version} (Windows)")
                 .header("Accept", "application/json")
                 .build()
             httpClient.newCall(request).execute().use { response ->
@@ -1348,7 +1396,7 @@ class DesktopAppModel {
 
         // Local/downloaded tracks can still be matched by title and artist.
         // Run every available fallback source together, then prefer synced/word-timed answers.
-        val lyricHttp = LyricsHttp(httpClient, "MN Sonara/0.3.9 (Windows)")
+        val lyricHttp = LyricsHttp(httpClient, "MN Sonara/${DesktopBuildInfo.version} (Windows)")
         val providers: List<Pair<String, suspend () -> Found?>> = listOf(
             "BetterLyrics" to { BetterLyrics(lyricHttp).find(query) },
             "LRCLIB" to { findLrclib(query) },

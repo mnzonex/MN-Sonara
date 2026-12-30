@@ -70,7 +70,7 @@ class DesktopUpdateManager(
         }
     }
 
-    suspend fun download(update: DesktopUpdateInfo): Path = withContext(Dispatchers.IO) {
+    suspend fun download(update: DesktopUpdateInfo, onProgress: (Float) -> Unit = {}): Path = withContext(Dispatchers.IO) {
         val directory = appData.resolve("updates")
         Files.createDirectories(directory)
         val target = directory.resolve("MN-Sonara-${update.version}-Setup.exe")
@@ -100,6 +100,7 @@ class DesktopUpdateManager(
                             total += read
                             if (total > MAX_INSTALLER_BYTES) throw IOException("The Windows installer is too large.")
                             output.write(buffer, 0, read)
+                            onProgress(total.toFloat() / update.expectedSize)
                         }
                     }
                 }

@@ -1,6 +1,6 @@
 # MN Sonara Windows desktop
 
-Status: Combined release target 0.3.15 (Android versionName 0.3.15, versionCode 18; Windows desktop package version 0.3.15).
+Status: Combined release target 0.3.16 (Android versionName 0.3.16, versionCode 19; Windows desktop package version 0.3.16).
 
 ## Architecture
 
@@ -56,7 +56,7 @@ The Windows updater reads:
 
 https://api.github.com/repos/mnzonex/MN-Sonara/releases/latest
 
-It accepts only the exact MN-Sonara-Windows-x64.exe asset on the expected GitHub release download path, requires a valid GitHub SHA-256 digest and plausible file size, then verifies the downloaded file's size, MZ executable header and SHA-256 digest. A newer release is downloaded and verified automatically. Once the user exits MN Sonara, the updater starts the WiX Burn installer with the quiet and no-restart switches; it does not install over the running process. Settings also keeps manual check, download and install controls. To verify completion, reopen the app and confirm the installed version. Successful stable-release responses alone update the separate lastSuccessfulCheckEpochMs cache; HTTP/network/invalid-response failures are never cached, and older lastCheckEpochMs failure timestamps are ignored.
+It accepts only the exact MN-Sonara-Windows-x64.exe asset on the expected GitHub release download path, requires a valid GitHub SHA-256 digest and plausible file size, then verifies the downloaded file's size, MZ executable header and SHA-256 digest. A newer release is downloaded and verified automatically. Settings shows the download progress bar and percentage. When a verified installer is ready, closing the main window exits directly and starts the WiX Burn installer if nothing is playing; during playback, use Exit MN Sonara from the tray menu. The updater starts the installer with the quiet and no-restart switches and never installs over the running process. Settings also keeps manual check controls. To verify completion, reopen the app and confirm the installed version. Successful stable-release responses alone update the separate lastSuccessfulCheckEpochMs cache; HTTP/network/invalid-response failures are never cached, and older lastCheckEpochMs failure timestamps are ignored.
 
 Every later stable release must keep these asset names stable:
 
@@ -87,4 +87,4 @@ The CI/release workflows download the pinned VLC archive and run the same stagin
 
 The Windows installer is not signed with a publicly trusted Authenticode certificate. Windows SmartScreen may display an unknown-publisher warning. The app's updater SHA-256 validation is separate from Windows publisher signing.
 
-The local 0.3.7 installation smoke test is performed on a Windows 11 x64 device. An isolated cold launch showed the main window in 4.94 seconds (Responding=True; about 330 MiB working set). Closing that window opened the mini-player as a visible WS_EX_TOOLWINDOW without WS_EX_APPWINDOW, so it does not create a separate taskbar app button. This does not claim real speaker/headphone playback, online YouTube stream or lyrics-provider testing, or physical tests on every Windows 10/11 build and hardware configuration.
+The local 0.3.14 installation smoke test is performed on a Windows 11 x64 device. An isolated cold launch showed the main window in 4.94 seconds (Responding=True; about 330 MiB working set). Closing that window opened the mini-player as a visible WS_EX_TOOLWINDOW without WS_EX_APPWINDOW, so it does not create a separate taskbar app button. This does not claim real speaker/headphone playback, online YouTube stream or lyrics-provider testing, or physical tests on every Windows 10/11 build and hardware configuration.

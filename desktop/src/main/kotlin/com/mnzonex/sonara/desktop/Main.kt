@@ -171,7 +171,12 @@ fun main() {
         Window(
             visible = windowVisible,
             onCloseRequest = {
-                if (tray.install()) {
+                if (model.updateReady && !model.state.value.isPlaying) {
+                    // Nothing is playing, so close fully and let the update install silently.
+                    model.close()
+                    instance.close()
+                    exitApplication()
+                } else if (tray.install()) {
                     windowVisible = false
                     miniOpen = MiniPref.enabled
                 } else {
@@ -1425,24 +1430,12 @@ private fun UpdateSettingsCard(state: DesktopUiState, model: DesktopAppModel) {
             Spacer(Modifier.width(8.dp))
             Text(if (state.updateChecking) "Checking…" else "Check for updates", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF170D2D), maxLines = 1)
         }
-        when {
-            state.updateDownloading -> {
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = AccentBright)
-                    Text("Downloading and verifying…", color = Muted, fontSize = 10.sp)
-                }
-            }
-            state.downloadedInstaller != null -> Button(
-                onClick = model::installUpdate,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF236657), contentColor = Color.White)
-            ) { Text("Install update", fontSize = 11.sp) }
-            state.availableUpdate != null -> Button(
-                onClick = model::downloadUpdate,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
-            ) { Text("Download ${state.availableUpdate.version}", fontSize = 11.sp) }
+        if (state.updateDownloading) {
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { state.updateProgress }, modifier = Modifier.fillMaxWidth(), color = AccentBright
+            )
+            Text("${(state.updateProgress * 100).toInt()}%", color = Muted, fontSize = 10.sp)
         }
     }
 }
