@@ -133,3 +133,14 @@ a{color:inherit}button{font:inherit}
 @media(max-width:900px){.downloads-grid{grid-template-columns:1fr;max-width:720px;margin-inline:auto}.download-platform-description{min-height:0}}
 @media(max-width:700px){.downloads-hero{padding-top:62px;padding-bottom:36px}.downloads-release-line{gap:8px;margin-top:20px}.downloads-release-line a{width:100%;margin:5px 0 0;text-align:center}.downloads-content{padding-top:5px}.downloads-grid{gap:16px}.download-platform-card{padding:22px;border-radius:21px}.download-platform-heading{gap:11px}.download-platform-icon{width:48px;height:48px}.download-platform-badge{display:none}.download-platform-description{margin-bottom:21px}.downloads-install-grid{grid-template-columns:1fr;gap:18px}.downloads-install-grid>div+div{padding:18px 0 0;border-left:0;border-top:1px solid var(--line)}}
 @media(prefers-reduced-motion:reduce){.download-platform-card,.download-platform-button{transition:none!important}.download-platform-card:hover,.download-platform-button:hover{transform:none}}
+
+
+/* About page developer name: restore comfortable spacing between name parts. */
+.page-hero .about-name-heading {
+  letter-spacing: -.025em;
+  word-spacing: .08em;
+}
+.page-hero .about-name-heading .name-initials {
+  letter-spacing: .015em;
+  white-space: nowrap;
+}
