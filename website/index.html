@@ -991,7 +991,7 @@
 
 
   <style>
-    /* Fit the wide hero artwork prominently while keeping its full composition visible. */
+    /* Give the hero artwork more visual weight while preserving its full composition. */
     .screen-frame img {
       display: block;
       width: 100%;
@@ -1001,21 +1001,21 @@
     @media (min-width: 901px) {
       .hero-visual { max-width: 760px; }
       .screen-frame {
-        width: 112%;
-        max-width: 760px;
-        transform: translate(10px, 0) scale(1.04) !important;
+        width: 120%;
+        max-width: 820px;
+        transform: translate(16px, 0) scale(1.08) !important;
       }
     }
     @media (max-width: 900px) {
       .screen-frame {
-        width: 104%;
-        max-width: 760px;
+        width: 112%;
+        max-width: 800px;
         margin-inline: auto;
-        transform: scale(1.02) !important;
+        transform: scale(1.08) !important;
       }
     }
     @media (max-width: 640px) {
-      .screen-frame { width: 104%; transform: scale(1.01) !important; }
+      .screen-frame { width: 108%; transform: scale(1.04) !important; }
     }
   </style>
 
