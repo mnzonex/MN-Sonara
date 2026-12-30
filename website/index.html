@@ -989,6 +989,36 @@
     }
   </style>
 
+
+  <style>
+    /* Fit the wide hero artwork prominently while keeping its full composition visible. */
+    .screen-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+      object-fit: contain;
+    }
+    @media (min-width: 901px) {
+      .hero-visual { max-width: 760px; }
+      .screen-frame {
+        width: 112%;
+        max-width: 760px;
+        transform: translate(10px, 0) scale(1.04) !important;
+      }
+    }
+    @media (max-width: 900px) {
+      .screen-frame {
+        width: 104%;
+        max-width: 760px;
+        margin-inline: auto;
+        transform: scale(1.02) !important;
+      }
+    }
+    @media (max-width: 640px) {
+      .screen-frame { width: 104%; transform: scale(1.01) !important; }
+    }
+  </style>
+
 </head>
 <body>
   
@@ -1040,7 +1070,7 @@
       <div class="hero-visual" aria-label="MN Sonara application preview">
         <div class="visual-glow"></div>
         <div class="screen-frame">
-          <img src="assets/home.webp" alt="MN Sonara music library and home screen" fetchpriority="high">
+          <img src="assets/hero.webp" alt="MN Sonara application interface preview" fetchpriority="high" decoding="async">
         </div>
       </div>
     </section>
