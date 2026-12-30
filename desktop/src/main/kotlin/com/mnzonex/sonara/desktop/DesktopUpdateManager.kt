@@ -131,16 +131,28 @@ class DesktopUpdateManager(
         }
     }
 
-    /** Installs with no windows, a few seconds from now, so the app has time to close first. */
+    /** Installs silently after shutdown and blocks a second launch until the installer exits. */
     fun installSilently(installer: Path): Boolean {
         if (!Files.isRegularFile(installer) || !System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return false
         val path = installer.toAbsolutePath().toString().replace("'", "''")
+        val marker = DesktopUpdateGuard.markerPath()
         return runCatching {
-            ProcessBuilder(
-                "powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                "Start-Sleep -Seconds 4; Start-Process -FilePath '$path' -ArgumentList '-quiet','-norestart' -WindowStyle Hidden -Wait"
-            ).start()
-            true
+            Files.createDirectories(marker.parent)
+            Files.writeString(marker, "MN Sonara update in progress")
+            val markerPath = marker.toAbsolutePath().toString().replace("'", "''")
+            try {
+                ProcessBuilder(
+                    "powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+                    "Start-Sleep -Seconds 4; try { " +
+                        "\$installer = Start-Process -FilePath '$path' -ArgumentList '/quiet','/norestart' -PassThru -Wait; " +
+                        "\$global:LASTEXITCODE = \$installer.ExitCode " +
+                    "} finally { Remove-Item -LiteralPath '$markerPath' -Force -ErrorAction SilentlyContinue }"
+                ).start()
+                true
+            } catch (error: Throwable) {
+                Files.deleteIfExists(marker)
+                throw error
+            }
         }.getOrDefault(false)
     }
 

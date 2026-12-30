@@ -126,6 +126,15 @@ fun main() {
         System.getenv("LOCALAPPDATA").takeUnless { it.isNullOrBlank() } ?: System.getProperty("user.home"),
         "MN Sonara"
     )
+    if (DesktopUpdateGuard.isUpdateInProgress()) {
+        javax.swing.JOptionPane.showMessageDialog(
+            null,
+            "MN Sonara is updating. Please wait until the update finishes, then open the app again.",
+            "MN Sonara is updating",
+            javax.swing.JOptionPane.INFORMATION_MESSAGE
+        )
+        return
+    }
     val instance = DesktopSingleInstance.acquire(localData) ?: return
 
     application {
