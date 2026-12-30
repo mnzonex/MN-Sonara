@@ -470,6 +470,8 @@
       display: grid;
       place-items: center;
       padding: 20px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
     }
     .download-backdrop {
       position: absolute;
@@ -487,6 +489,10 @@
     .download-dialog {
       position: relative;
       width: min(100%, 430px);
+      max-height: calc(100vh - 40px);
+      max-height: calc(100svh - 40px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
       padding: 34px 30px 27px;
       border: 1px solid rgba(185,154,255,.24);
       border-radius: 27px;
@@ -865,8 +871,8 @@
       animation: sonara-page-enter .58s cubic-bezier(.2,.75,.25,1) both;
     }
     @keyframes sonara-page-enter {
-      from { opacity: 0; transform: translateY(7px); }
-      to { opacity: 1; transform: translateY(0); }
+      from { opacity: 0; }
+      to { opacity: 1; }
     }
 
     /* Larger, lower and softly revealed app screenshots. */
@@ -955,30 +961,30 @@
       #experience { padding-bottom: 34px; }
     }
 
-    /* Slightly raise and enlarge only the third library preview image. */
+    /* Fine-tune only the third library preview: slightly larger and higher. */
     .showcase-list > .showcase-row:last-child .showcase-media img {
-      top: 8px !important;
+      top: 4px !important;
     }
     html.js .showcase-list > .showcase-row:last-child .showcase-media img.is-loaded {
-      transform: translateY(8px) scale(1.10);
+      transform: translateY(4px) scale(1.14);
     }
     html.js .showcase-list > .showcase-row:last-child:hover .showcase-media img.is-loaded {
-      transform: translateY(8px) scale(1.12);
+      transform: translateY(4px) scale(1.16);
     }
     @media (max-width: 900px) {
       html.js .showcase-list > .showcase-row:last-child .showcase-media img.is-loaded {
-        transform: translateY(7px) scale(1.075);
+        transform: translateY(4px) scale(1.10);
       }
     }
     @media (max-width: 700px) {
       .showcase-list > .showcase-row:last-child .showcase-media img {
-        top: 7px !important;
+        top: 4px !important;
       }
       html.js .showcase-list > .showcase-row:last-child .showcase-media img.is-loaded {
-        transform: translateY(7px) scale(1.065);
+        transform: translateY(4px) scale(1.08);
       }
       html.js .showcase-list > .showcase-row:last-child:hover .showcase-media img.is-loaded {
-        transform: translateY(7px) scale(1.08);
+        transform: translateY(4px) scale(1.09);
       }
     }
   </style>
@@ -1237,6 +1243,43 @@
       var messageNode = document.getElementById("download-message");
       var progressNode = document.getElementById("download-progress");
       var countdownTimer = null;
+      var savedScrollX = 0;
+      var savedScrollY = 0;
+      var previousBodyStyles = null;
+
+      function lockPageScroll() {
+        if (previousBodyStyles) return;
+
+        savedScrollX = window.scrollX || 0;
+        savedScrollY = window.scrollY || window.pageYOffset || 0;
+        previousBodyStyles = {
+          position: document.body.style.position,
+          top: document.body.style.top,
+          left: document.body.style.left,
+          right: document.body.style.right,
+          width: document.body.style.width
+        };
+
+        document.body.style.position = "fixed";
+        document.body.style.top = "-" + savedScrollY + "px";
+        document.body.style.left = "-" + savedScrollX + "px";
+        document.body.style.right = "0";
+        document.body.style.width = "100%";
+        document.body.classList.add("download-modal-open");
+      }
+
+      function unlockPageScroll() {
+        if (!previousBodyStyles) return;
+
+        document.body.classList.remove("download-modal-open");
+        document.body.style.position = previousBodyStyles.position;
+        document.body.style.top = previousBodyStyles.top;
+        document.body.style.left = previousBodyStyles.left;
+        document.body.style.right = previousBodyStyles.right;
+        document.body.style.width = previousBodyStyles.width;
+        previousBodyStyles = null;
+        window.scrollTo(savedScrollX, savedScrollY);
+      }
 
       function applyVersion(version) {
         versionNodes.forEach(function (node) {
@@ -1289,7 +1332,7 @@
         if (countdownTimer) window.clearInterval(countdownTimer);
         countdownTimer = null;
         if (modal) modal.hidden = true;
-        document.body.classList.remove("download-modal-open");
+        unlockPageScroll();
       }
 
       function triggerDownload(url) {
@@ -1316,8 +1359,8 @@
         var remaining = 3;
 
         modal.classList.remove("is-success");
+        lockPageScroll();
         modal.hidden = false;
-        document.body.classList.add("download-modal-open");
         countNode.textContent = String(remaining);
         statusNode.textContent = "PREPARING " + platformName.toUpperCase();
         titleNode.textContent = "Your download is almost ready";
@@ -1325,7 +1368,13 @@
         progressNode.style.width = "0%";
 
         var closeButton = modal.querySelector(".download-close");
-        if (closeButton) closeButton.focus();
+        if (closeButton) {
+          try {
+            closeButton.focus({ preventScroll: true });
+          } catch (error) {
+            closeButton.focus();
+          }
+        }
 
         countdownTimer = window.setInterval(function () {
           remaining -= 1;
