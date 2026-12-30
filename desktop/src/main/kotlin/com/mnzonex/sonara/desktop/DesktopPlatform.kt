@@ -1,5 +1,7 @@
 package com.mnzonex.sonara.desktop
 
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.ensureActive
 import com.mnzonex.sonara.domain.model.Track
 import com.mnzonex.sonara.source.youtube.stream.ResolvedStream
 import java.io.File
@@ -10,7 +12,6 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.Properties
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.prefs.Preferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -24,6 +25,10 @@ import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 
 private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "aiff", "ape", "webm")
 
+/** Keep the persisted, visible and actual VLC master level in the same safe 0..200% range. */
+internal fun clampMasterVolume(value: Float): Float =
+    (if (value.isFinite()) value else 0f).coerceIn(0f, 2f)
+
 enum class DesktopEqPreset(val label: String) {
     ORIGINAL("Original"),
     WARM("Warm"),
@@ -33,11 +38,11 @@ enum class DesktopEqPreset(val label: String) {
 }
 
 class DesktopStorage {
-    private val preferences = Preferences.userRoot().node("com/mnzonex/sonara/desktop")
+    private val preferences = Store()
     private val lock = Any()
 
     fun musicFolders(): List<Path> {
-        val stored = decodeList(preferences.get("musicFolders", ""))
+        val stored = decodeList(preferences.get("musicFolders", "")!!)
         if (stored.isNotEmpty()) return stored.mapNotNull { runCatching { Path.of(it) }.getOrNull() }
         val default = Path.of(System.getProperty("user.home"), "Music")
         return listOf(default).filter { Files.isDirectory(it) }
@@ -48,10 +53,10 @@ class DesktopStorage {
     }
 
     fun favoriteTracks(): List<Track> =
-        decodeList(preferences.get("favoriteTracks", "")).mapNotNull(::loadTrack)
+        decodeList(preferences.get("favoriteTracks", "")!!).mapNotNull(::loadTrack)
 
     fun recentlyPlayed(limit: Int = 30): List<Track> =
-        decodeList(preferences.get("recentTracks", "")).take(limit).mapNotNull(::loadTrack)
+        decodeList(preferences.get("recentTracks", "")!!).take(limit).mapNotNull(::loadTrack)
 
     fun recordPlayed(track: Track): List<Track> {
         val previous = loadTrack(track.id)
@@ -61,7 +66,7 @@ class DesktopStorage {
             lastPlayedAtEpochMs = System.currentTimeMillis()
         )
         saveTrack(updated)
-        val ids = (listOf(track.id) + decodeList(preferences.get("recentTracks", "")))
+        val ids = (listOf(track.id) + decodeList(preferences.get("recentTracks", "")!!))
             .distinct()
             .take(100)
         preferences.put("recentTracks", encodeList(ids))
@@ -75,7 +80,7 @@ class DesktopStorage {
     }
 
     fun playlistTracks(name: String): List<Track> =
-        decodeList(preferences.get(playlistKey(name), "")).mapNotNull(::loadTrack)
+        decodeList(preferences.get(playlistKey(name), "")!!).mapNotNull(::loadTrack)
 
     fun playlists(): Map<String, List<String>> {
         val result = linkedMapOf<String, List<String>>()
@@ -83,7 +88,7 @@ class DesktopStorage {
             val name = runCatching {
                 String(Base64.getUrlDecoder().decode(key.removePrefix("playlist.")), Charsets.UTF_8)
             }.getOrNull() ?: return@forEach
-            result[name] = decodeList(preferences.get(key, ""))
+            result[name] = decodeList(preferences.get(key, "")!!)
         }
         return result
     }
@@ -99,35 +104,71 @@ class DesktopStorage {
     fun addToPlaylist(name: String, track: Track) {
         saveTrack(track)
         val key = playlistKey(name)
-        val ids = decodeList(preferences.get(key, ""))
+        val ids = decodeList(preferences.get(key, "")!!)
         if (track.id !in ids) preferences.put(key, encodeList(ids + track.id))
     }
 
     fun removeFromPlaylist(name: String, trackId: String) {
         val key = playlistKey(name)
-        preferences.put(key, encodeList(decodeList(preferences.get(key, "")).filterNot { it == trackId }))
+        preferences.put(key, encodeList(decodeList(preferences.get(key, "")!!).filterNot { it == trackId }))
     }
+
+    fun setPlaylistOrder(name: String, ids: List<String>) =
+        preferences.put(playlistKey(name), encodeList(ids))
 
     fun deletePlaylist(name: String) {
         preferences.remove(playlistKey(name))
     }
 
-    fun volume(): Float = preferences.getFloat("volume", 0.78f).coerceIn(0f, 1f)
-    fun saveVolume(value: Float) = preferences.putFloat("volume", value.coerceIn(0f, 1f))
+    // Older builds stored a 0..4 value while VLC output itself was capped at 200%.
+    // Clamp legacy values on read so the UI and actual output always share the same range.
+    fun volume(): Float {
+        // Moves earlier installs to the new 100% default once; later changes are kept.
+        if (preferences.text("volumeDefault100") != "yes") {
+            preferences.put("volume", "1.0")
+            preferences.put("volumeDefault100", "yes")
+        }
+        return clampMasterVolume(preferences.text("volume").toFloatOrNull() ?: 1f)
+    }
+    fun saveVolume(value: Float) = preferences.put("volume", clampMasterVolume(value).toString())
 
     fun equalizerPreset(): DesktopEqPreset =
-        runCatching { DesktopEqPreset.valueOf(preferences.get("eqPreset", "ORIGINAL")) }
+        runCatching { DesktopEqPreset.valueOf(preferences.get("eqPreset", "ORIGINAL")!!) }
             .getOrDefault(DesktopEqPreset.ORIGINAL)
 
-    fun bassBoost(): Float = preferences.getFloat("bassBoost", 0f).coerceIn(0f, 1f)
-    fun volumeLift(): Float = preferences.getFloat("volumeLift", 0f).coerceIn(0f, 1f)
-    fun spatializerEnabled(): Boolean = preferences.getBoolean("spatializer", false)
+    fun bassBoost(): Float = (preferences.text("bassBoost").toFloatOrNull() ?: 0f).coerceIn(0f, 1f)
+    fun volumeLift(): Float = (preferences.text("volumeLift").toFloatOrNull() ?: 0f).coerceIn(0f, 1f)
+    fun spatializerEnabled(): Boolean = preferences.text("spatializer").toBoolean()
 
     fun saveAudioEffects(preset: DesktopEqPreset, bass: Float, lift: Float, spatial: Boolean) {
         preferences.put("eqPreset", preset.name)
-        preferences.putFloat("bassBoost", bass.coerceIn(0f, 1f))
-        preferences.putFloat("volumeLift", lift.coerceIn(0f, 1f))
-        preferences.putBoolean("spatializer", spatial)
+        preferences.put("bassBoost", (bass.coerceIn(0f, 1f)).toString())
+        preferences.put("volumeLift", (lift.coerceIn(0f, 1f)).toString())
+        preferences.put("spatializer", (spatial).toString())
+    }
+
+    fun bands(): List<Float> = preferences.text("bands").split(',').mapNotNull { it.toFloatOrNull() }
+    fun saveBands(values: FloatArray) = preferences.put("bands", values.joinToString(","))
+
+    fun addListened(seconds: Long) {
+        val key = "listen." + java.time.LocalDate.now()
+        preferences.put(key, ((preferences.text(key).toLongOrNull() ?: 0L) + seconds).toString())
+    }
+
+    /** Seconds listened on the days that match. */
+    fun listened(match: (java.time.LocalDate) -> Boolean): Long = preferences.keys()
+        .filter { it.startsWith("listen.") && match(java.time.LocalDate.parse(it.removePrefix("listen."))) }
+        .sumOf { preferences.text(it).toLongOrNull() ?: 0L }
+
+    fun forgetRecent(id: String) =
+        preferences.put("recentTracks", encodeList(decodeList(preferences.text("recentTracks")) - id))
+
+    fun renamePlaylist(old: String, new: String) {
+        val clean = new.trim().take(64)
+        if (clean == old) return
+        createPlaylist(clean)
+        preferences.put(playlistKey(clean), preferences.text(playlistKey(old)))
+        deletePlaylist(old)
     }
 
     fun downloadDirectory(): Path {
@@ -147,7 +188,7 @@ class DesktopStorage {
     }
 
     private fun loadTrack(id: String): Track? =
-        decodeTrack(preferences.get(trackKey(id), ""))
+        decodeTrack(preferences.get(trackKey(id), "")!!)
 
     private fun encodeList(items: List<String>): String =
         Base64.getEncoder().encodeToString(items.joinToString("\n").toByteArray(Charsets.UTF_8))
@@ -190,14 +231,23 @@ class DesktopLibraryService {
             runCatching {
                 Files.walk(root, 12).use { paths ->
                     paths.filter { Files.isRegularFile(it) && it.fileName.toString().substringAfterLast('.', "").lowercase() in AUDIO_EXTENSIONS }
-                        .forEach { path -> runCatching { readTrack(path) }.getOrNull()?.let { tracks[it.id] = it } }
+                        .forEach { path -> runCatching { cached(path) }.getOrNull()?.let { tracks[it.id] = it } }
                 }
             }
         }
         tracks.values.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
     }
 
+    private val seen = java.util.concurrent.ConcurrentHashMap<Path, Pair<Long, Track>>()
+
+    private fun cached(path: Path): Track {
+        val modified = path.toFile().lastModified()
+        seen[path]?.takeIf { it.first == modified }?.let { return it.second }
+        return readTrack(path).also { seen[path] = modified to it }
+    }
+
     fun readTrack(path: Path): Track {
+        var art: ByteArray? = null
         val file = path.toFile()
         var title = file.nameWithoutExtension
         var artist = "Unknown artist"
@@ -208,6 +258,7 @@ class DesktopLibraryService {
         runCatching {
             val audio = AudioFileIO.read(file)
             val tag = audio.tag
+            art = tag?.firstArtwork?.binaryData
             tag?.getFirst(FieldKey.TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
             tag?.getFirst(FieldKey.ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
             tag?.getFirst(FieldKey.ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
@@ -228,7 +279,15 @@ class DesktopLibraryService {
             .digest(file.absolutePath.lowercase().toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
+        val cover = art?.let { bytes ->
+            runCatching {
+                val target = Files.createDirectories(sonaraData().resolve("art")).resolve(hash)
+                Files.write(target, bytes)
+                target.toUri().toString()
+            }.getOrNull()
+        }
         return Track(
+            artworkUri = cover,
             id = "local:$hash",
             title = title,
             artist = artist,
@@ -273,43 +332,69 @@ class DesktopAudioEngine {
     private val _state = kotlinx.coroutines.flow.MutableStateFlow(DesktopEngineState())
     val state: kotlinx.coroutines.flow.StateFlow<DesktopEngineState> = _state
 
-    @Volatile private var volume = 78
+    @Volatile private var volume = 100
     @Volatile private var preset = DesktopEqPreset.ORIGINAL
     @Volatile private var bassBoost = 0f
     @Volatile private var volumeLift = 0f
     @Volatile private var spatializerEnabled = false
     private var equalizer: uk.co.caprica.vlcj.player.base.Equalizer? = null
+    private var eightD: EightDOutput? = null
     private var equalizerBands: List<Float> = emptyList()
 
     fun setEffects(preset: DesktopEqPreset, bassBoost: Float, volumeLift: Float, spatializer: Boolean) {
         this.preset = preset
         this.bassBoost = bassBoost.coerceIn(0f, 1f)
         this.volumeLift = volumeLift.coerceIn(0f, 1f)
+        val changed = this.spatializerEnabled != spatializer
         this.spatializerEnabled = spatializer
+        if (changed && player != null) {
+            // 8D uses its own audio output, so the player is rebuilt and resumed where it was.
+            val at = _state.value.positionMs
+            val wasPlaying = _state.value.isPlaying
+            val source = lastSource
+            val options = lastOptions
+            close()
+            equalizer = null
+            if (source != null) {
+                play(source, options + ":start-time=${at / 1000}" + if (wasPlaying) emptyList() else listOf(":start-paused"))
+                lastOptions = options
+                if (!wasPlaying) _state.update { it.copy(isPlaying = false) }
+            }
+        }
         applyEqualizer()
     }
 
     fun play(source: String, options: List<String> = emptyList()) {
         val active = ensurePlayer()
+        val previousCompletionCount = _state.value.completionCount
+        runCatching { active.controls().stop() }
+        _state.value = DesktopEngineState(completionCount = previousCompletionCount)
         val playbackOptions = buildList {
             addAll(options)
-            if (spatializerEnabled) add("--audio-filter=spatializer")
         }.distinct()
         val result = active.media().play(source, *playbackOptions.toTypedArray())
-        if (!result) throw IllegalStateException("The audio engine could not open this track.")
-        _state.value = DesktopEngineState(isPlaying = true, completionCount = _state.value.completionCount)
+        if (!result) {
+            runCatching { active.controls().stop() }
+            _state.value = DesktopEngineState(
+                error = "The audio engine could not open this track.",
+                completionCount = previousCompletionCount
+            )
+            throw IllegalStateException("The audio engine could not open this track.")
+        }
+        lastSource = source
+        lastOptions = options
         active.audio().setVolume(volume)
+        _state.update { it.copy(isPlaying = true, error = null) }
     }
-
     fun pause() {
-        player?.controls()?.pause()
-        _state.value = _state.value.copy(isPlaying = false)
+        player?.controls()?.setPause(true) // pause() toggles in VLC
+        _state.update { it.copy(isPlaying = false) }
     }
 
     fun resume() {
         val active = player ?: return
         active.controls().play()
-        _state.value = _state.value.copy(isPlaying = true, error = null)
+        _state.update { it.copy(isPlaying = true) }
     }
 
     fun stop() {
@@ -319,7 +404,26 @@ class DesktopAudioEngine {
 
     fun seek(positionMs: Long) {
         player?.controls()?.setTime(positionMs.coerceAtLeast(0))
-        _state.value = _state.value.copy(positionMs = positionMs.coerceAtLeast(0))
+        _state.update { it.copy(positionMs = positionMs.coerceAtLeast(0)) }
+    }
+
+    private var lastSource: String? = null
+    val current: Pair<String, List<String>>? get() = lastSource?.let { it to lastOptions }
+    private var lastOptions: List<String> = emptyList()
+    var level = -1f
+        private set
+    val bands = FloatArray(10)
+
+    /** Master output is deliberately capped at VLC's 200% maximum. */
+    fun setLevel(value: Float) {
+        level = clampMasterVolume(value)
+        setVolume(level)
+        applyEqualizer()
+    }
+
+    fun setBand(index: Int, gain: Float) {
+        bands[index] = gain.coerceIn(-12f, 12f)
+        applyEqualizer()
     }
 
     fun setVolume(value: Float) {
@@ -328,7 +432,7 @@ class DesktopAudioEngine {
     }
 
     fun markError(message: String) {
-        _state.value = _state.value.copy(isPlaying = false, error = message)
+        _state.update { it.copy(isPlaying = false, error = message) }
     }
 
     fun close() {
@@ -336,6 +440,8 @@ class DesktopAudioEngine {
             runCatching { player?.controls()?.stop() }
             runCatching { player?.release() }
             runCatching { factory?.release() }
+            eightD?.close()
+            eightD = null
             player = null
             factory = null
         }
@@ -355,37 +461,43 @@ class DesktopAudioEngine {
         val createdPlayer = createdFactory.mediaPlayers().newMediaPlayer()
         createdPlayer.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
             override fun playing(mediaPlayer: MediaPlayer) {
-                _state.value = _state.value.copy(isPlaying = true, error = null)
+                // Without this the icon stayed on "play" after resuming.
+                _state.update { it.copy(isPlaying = true, error = null) }
             }
 
             override fun paused(mediaPlayer: MediaPlayer) {
-                _state.value = _state.value.copy(isPlaying = false)
+                _state.update { it.copy(isPlaying = false) }
             }
 
             override fun stopped(mediaPlayer: MediaPlayer) {
-                _state.value = _state.value.copy(isPlaying = false, positionMs = 0L)
+                _state.update { it.copy(isPlaying = false, positionMs = 0L) }
             }
 
             override fun finished(mediaPlayer: MediaPlayer) {
-                _state.value = _state.value.copy(
+                _state.update { it.copy(
                     isPlaying = false,
-                    positionMs = _state.value.durationMs,
-                    completionCount = _state.value.completionCount + 1
-                )
+                    positionMs = it.durationMs,
+                    completionCount = it.completionCount + 1
+                ) }
             }
 
             override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
-                _state.value = _state.value.copy(positionMs = newTime.coerceAtLeast(0))
+                _state.update { it.copy(positionMs = newTime.coerceAtLeast(0)) }
             }
 
             override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) {
-                _state.value = _state.value.copy(durationMs = newLength.coerceAtLeast(0))
+                _state.update { it.copy(durationMs = newLength.coerceAtLeast(0)) }
             }
 
             override fun error(mediaPlayer: MediaPlayer) {
-                _state.value = _state.value.copy(isPlaying = false, error = "VLC could not decode this audio stream.")
+                _state.update { it.copy(isPlaying = false, error = "VLC could not decode this audio stream.") }
             }
         })
+        if (spatializerEnabled) {
+            val output = EightDOutput { level.coerceIn(0f, 1f) }
+            eightD = output
+            createdPlayer.audio().callback("S16N", 48_000, 2, output)
+        }
         createdPlayer.audio().setVolume(volume)
         factory = createdFactory
         player = createdPlayer
@@ -431,13 +543,16 @@ class DesktopAudioEngine {
                     }
                 }
                 val bassGain = when {
-                    frequency < 150 -> bassBoost * 3.5f
-                    frequency < 500 -> bassBoost * 1.5f
+                    frequency < 100 -> bassBoost * 12f
+                    frequency < 250 -> bassBoost * 10f
+                    frequency < 500 -> bassBoost * 5f
                     else -> 0f
                 }
-                eq.setAmp(index, (presetGain + bassGain).coerceIn(-12f, 12f))
+                eq.setAmp(index, (presetGain + bassGain + bands.getOrElse(index) { 0f }).coerceIn(-12f, 12f))
             }
-            eq.setPreamp((volumeLift * 4f).coerceIn(0f, 4f))
+            // Above 100% the gain comes from the preamp, because Windows output can cap VLC volume at 100%.
+            eq.setPreamp((volumeLift * 6f + (level - 1f).coerceAtLeast(0f) * 10f - bassBoost * 2f).coerceIn(-12f, 20f))
+            player?.audio()?.setEqualizer(eq)
         }
     }
 
@@ -475,7 +590,7 @@ class DesktopDownloadService(
             else -> "m4a"
         }
         val directory = storage.downloadDirectory()
-        val baseName = safeFileName("${track.artist} - ${track.title}")
+        val baseName = downloadName(track)
         var target = directory.resolve("$baseName.$extension")
         var count = 2
         while (Files.exists(target)) {
@@ -499,6 +614,7 @@ class DesktopDownloadService(
                         val buffer = ByteArray(64 * 1024)
                         var received = 0L
                         while (true) {
+                            ensureActive()
                             val countRead = input.read(buffer)
                             if (countRead < 0) break
                             output.write(buffer, 0, countRead)
@@ -516,10 +632,16 @@ class DesktopDownloadService(
         }
     }
 
-    private fun safeFileName(value: String): String = value
-        .replace(Regex("[<>:\"/\\\\|?*\\p{Cntrl}]"), "")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-        .take(120)
-        .ifBlank { "Sonara download" }
+}
+
+internal fun downloadName(track: Track): String = "${track.artist} - ${track.title}"
+    .replace(Regex("[<>:\"/\\\\|?*\\p{Cntrl}]"), "")
+    .replace(Regex("\\s+"), " ").trim().take(120).ifBlank { "Sonara download" }
+
+/** The saved file for this song, if it is already downloaded. */
+internal fun DesktopUiState.downloadedCopy(track: Track): Track? {
+    val name = Regex(Regex.escape(downloadName(track)) + "( \\(\\d+\\))?\\.\\w+", RegexOption.IGNORE_CASE)
+    return downloads.firstOrNull { saved ->
+        saved.id == track.id || saved.playbackUri?.let { runCatching { name.matches(Path.of(java.net.URI(it)).fileName.toString()) }.getOrDefault(false) } == true
+    }
 }

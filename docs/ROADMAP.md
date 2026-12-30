@@ -2,7 +2,7 @@
 
 **Updated:** 27 December 2026
 **Branch:** `main`
-**Current source version:** `0.1.8` / version code `11`
+**Current release target:** 0.3.15 / Android version code 18 / Windows desktop version 0.3.15
 
 This document reflects the current source and the checks actually completed. Device-level checks and the complete performance matrix remain separate release caveats.
 
@@ -30,7 +30,7 @@ This document reflects the current source and the checks actually completed. Dev
 - Lyrics use YouTube Music and multiple fallback providers, LRC/TTML parsing, line/word timing where provided, language matching, source selection and cache.
 - The existing YouTube Music discovery, online playback and persistent offline-download workflow remain available. Completed offline audio and artwork are stored in Sonara's app-private storage.
 
-### Windows desktop companion — pre-release source
+### Windows desktop companion - released source
 
 - A separate Compose Multiplatform Windows module lives in `desktop/`; the Android app module remains unchanged in its platform UI and runtime.
 - The desktop source set compiles the shared Kotlin track model, YouTube Music catalogue client/InnerTube code, stream resolver and lyrics providers/parsers directly from the Android source tree.
@@ -38,7 +38,7 @@ This document reflects the current source and the checks actually completed. Dev
 - The current YouTube Music discovery, online stream resolution and offline-download resolver remain available in the desktop app. The desktop downloader stores completed files in the user's Music/MN Sonara/Downloads folder.
 - Windows playback uses vlcj/libVLC. A desktop mixer now includes Original/Warm/Vocal/Bass/Bright EQ presets, Bass Boost, Volume Lift and an optional VLC spatializer filter. The spatializer control applies to newly started tracks.
 - Desktop preferences, folders, favourites, playlists, recent-play history and mixer settings are stored locally on Windows; no cloud sync or Sonara account has been introduced.
-- The desktop updater checks the same GitHub Releases API, accepts only the exact `MN-Sonara-Windows-x64.exe` release asset with a valid SHA-256 digest, validates the executable and launches the installer only after user action.
+- The desktop updater checks the same GitHub Releases API at startup, automatically downloads and validates the exact MN-Sonara-Windows-x64.exe asset, retries transient network failures with bounded backoff, and launches the WiX Burn installer quietly after app exit.
 - `.github/workflows/desktop-windows.yml` builds Windows x64 packages on a hosted runner, verifies the official VLC 3.0.24 archive checksum, bundles the runtime and uploads an Actions artifact.
 
 ### Release and updates
@@ -48,7 +48,7 @@ This document reflects the current source and the checks actually completed. Dev
 - Debug, Perf and Benchmark variants do not call the public updater.
 - Every release must attach the signed APK as `MN-Sonara-Android.apk`; the version belongs in the release tag/title, not the stable asset filename.
 
-## Verification completed on 27 December 2026
+## Earlier verification record (27 December 2026)
 
 | Check | Result |
 |---|---|
@@ -92,8 +92,7 @@ Resolve the ZTE/Android 15 Macrobenchmark runner's UiAutomation/trace-export iss
 
 1. Run the Windows Desktop CI workflow and inspect the installer contents, runtime loading, package size and checksum before treating the EXE as ready.
 2. Complete Windows smoke tests for local playback, YouTube Music search/streaming, offline downloads, queue progression, lyrics, mixer controls and update hand-off. The app has not been opened or GUI-tested in this build session.
-3. Keep the first desktop package as a preview/Actions artifact; it is not yet a published stable desktop release and no trusted Windows Authenticode signature is configured.
-4. When the desktop build is verified, align both apps at `0.2.0`: Android versionName `0.2.0`, versionCode `12`, desktop package version `0.2.0`. Publish both `MN-Sonara-Android.apk` and `MN-Sonara-Windows-x64.exe` on the same stable `v0.2.0` release so neither updater sees an incompatible latest release.
+3. Keep Android and Windows version names aligned with the same vX.Y.Z combined release tag; increment Android versionCode for every APK update.
 5. Obtain a trusted Windows Authenticode signing route and verify the publisher signature/SmartScreen behaviour before describing public EXEs as trusted-signed.
 
 ## Research references

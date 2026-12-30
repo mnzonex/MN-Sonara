@@ -165,7 +165,7 @@ class SonaraMediaDataSourceFactory(
                     TAG,
                     "stream start video=$videoId route=${stream.via} type=${stream.mimeType} bitrate=${stream.bitrate}"
                 )
-                source.open(resolvedSpec)
+                source.open(resolvedSpec).also { resolver.playing(videoId) }
             } catch (error: HttpDataSource.InvalidResponseCodeException) {
                 source.close()
                 active = null

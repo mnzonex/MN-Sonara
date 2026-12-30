@@ -1,6 +1,10 @@
 package com.mnzonex.sonara.source.youtube.stream
 
 import java.net.UnknownHostException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -211,6 +215,113 @@ class StreamResolverTest {
         assertTrue(vr["User-Agent"].orEmpty().contains("youtube.vr"))
         assertEquals("https://music.youtube.com", music["Origin"])
         assertEquals("https://music.youtube.com/", music["Referer"])
+    }
+
+    @Test
+    fun concurrentRequestsForOneSongShareTheSameExtraction() {
+        val calls = AtomicInteger()
+        val gate = CountDownLatch(1)
+        resolver.newPipeRoute = { videoId, _ ->
+            calls.incrementAndGet()
+            Thread.sleep(180L)
+            ResolvedStream(
+                videoId = videoId,
+                url = "https://audio.example.test/$videoId/shared",
+                mimeType = "audio/webm",
+                bitrate = 160,
+                expiresAt = System.currentTimeMillis() + ONE_HOUR_MS,
+                durationMs = 180_000L,
+                via = "shared",
+            )
+        }
+        val pool = Executors.newFixedThreadPool(8)
+        try {
+            val requests = (1..8).map {
+                pool.submit<ResolvedStream> {
+                    gate.await()
+                    resolver.resolveBlocking("parallel-song")
+                }
+            }
+            gate.countDown()
+            val results = requests.map { it.get(5, TimeUnit.SECONDS) }
+            assertEquals(1, calls.get())
+            assertTrue(results.all { it === results.first() })
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun qualityChangesRefreshIdleStreamsButPinTheCurrentlyPlayingStream() {
+        var selected = StreamQuality.High
+        var now = System.currentTimeMillis()
+        resolver = StreamResolver(http, quality = { selected }).also { instance ->
+            instance.routeOrderOverride = listOf(StreamResolver.Route.NewPipe)
+            instance.streamProbe = { probedStreams += it }
+            instance.clock = { now }
+            instance.newPipeRoute = { videoId, quality ->
+                ResolvedStream(
+                    videoId = videoId,
+                    url = "https://audio.example.test/$videoId/${quality.name}",
+                    mimeType = "audio/webm",
+                    bitrate = 160,
+                    expiresAt = now + ONE_HOUR_MS,
+                    durationMs = 180_000L,
+                    via = quality.name,
+                )
+            }
+        }
+
+        val high = resolver.resolveBlocking("quality-song")
+        selected = StreamQuality.Normal
+        assertNull(resolver.cached("quality-song"))
+        val normal = resolver.resolveBlocking("quality-song")
+        assertEquals("Normal", normal.via)
+
+        resolver.playing("quality-song")
+        selected = StreamQuality.DataSaver
+        assertSame(normal, resolver.cached("quality-song"))
+
+        now += 16 * 60_000L
+        assertNull(resolver.cached("quality-song"))
+        assertEquals("High", high.via)
+    }
+
+    @Test
+    fun unavailableTracksAreCachedBrieflyAndCanBeRetriedAfterExpiry() {
+        var now = System.currentTimeMillis()
+        var attempts = 0
+        resolver.clock = { now }
+        resolver.unavailableContent = { it.message.orEmpty().contains("removed") }
+        resolver.routeAttemptOverride = { _, _, _ ->
+            attempts += 1
+            throw StreamUnavailableException("removed from YouTube")
+        }
+
+        assertThrows(StreamUnavailableException::class.java) { resolver.resolveBlocking("removed-song") }
+        assertThrows(StreamUnavailableException::class.java) { resolver.resolveBlocking("removed-song") }
+        assertEquals(1, attempts)
+
+        now += 11 * 60_000L
+        assertThrows(StreamUnavailableException::class.java) { resolver.resolveBlocking("removed-song") }
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun warmUpLoadsVisitorInTheBackgroundAndSkipsPlayerJsOnMeteredLinks() {
+        var visitorLoads = 0
+        var playerWarmups = 0
+        resolver.visitorLoader = {
+            visitorLoads += 1
+            "CgABCDEFGHIJKLMNOPQRSTUV"
+        }
+        resolver.playerCodeWarmer = { playerWarmups += 1 }
+
+        resolver.warmUp(unmetered = false)
+        resolver.warmUp(unmetered = true)
+
+        assertEquals(1, visitorLoads)
+        assertEquals(1, playerWarmups)
     }
 
     private companion object {

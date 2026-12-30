@@ -41,10 +41,12 @@ class YouTubeMusicCatalogProvider(
 
     suspend fun searchPage(
         query: String,
-        filter: SearchFilter = SearchFilter.All
+        filter: SearchFilter = SearchFilter.All,
+        continuationToken: String? = null
     ): SearchPage {
         require(query.isNotBlank()) { "Search query must not be blank." }
-        return music.search(query.trim(), filter)
+        return if (continuationToken.isNullOrBlank()) music.search(query.trim(), filter)
+        else music.searchNext(continuationToken)
     }
 
     suspend fun suggestions(query: String) = music.suggestions(query.trim())

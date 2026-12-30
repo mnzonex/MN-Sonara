@@ -100,6 +100,8 @@ data class PlaylistPage(
 data class SearchPage(
     val top: MusicItem? = null,
     val shelves: List<Shelf> = emptyList(),
+    /** Continuation token for lazy search-result pagination. */
+    val continuationToken: String? = null,
 )
 
 /** What the YouTube Music "next" endpoint says about a song. */

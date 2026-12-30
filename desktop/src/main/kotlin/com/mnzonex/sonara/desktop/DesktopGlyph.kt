@@ -102,11 +102,20 @@ fun SonaraGlyph(
                 drawPath(arrow, tint, style = stroke)
                 seg(5f, 19.5f, 19f, 19.5f)
             }
+            "info" -> {
+                drawCircle(tint, radius = 9f * s, center = o(12f, 12f), style = stroke)
+                drawCircle(tint, radius = 1.05f * s, center = o(12f, 7.1f), style = Fill)
+                seg(12f, 10.2f, 12f, 17.1f)
+            }
             "check" -> {
                 val tick = Path().apply { mv(s, 5f, 12.8f); ln(s, 10f, 17.6f); ln(s, 19f, 7.6f) }
                 drawPath(tick, tint, style = stroke)
             }
-            "more" -> {
+            "menu" -> {
+                seg(4f, 6.5f, 20f, 6.5f)
+                seg(4f, 12f, 20f, 12f)
+                seg(4f, 17.5f, 20f, 17.5f)
+            }            "more" -> {
                 drawCircle(tint, 1.8f * s, o(12f, 5.5f))
                 drawCircle(tint, 1.8f * s, o(12f, 12f))
                 drawCircle(tint, 1.8f * s, o(12f, 18.5f))

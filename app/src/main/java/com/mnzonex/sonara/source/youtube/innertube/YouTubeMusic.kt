@@ -71,11 +71,13 @@ class YouTubeMusic(val api: InnerTube) {
 
     private suspend fun fetchSearch(query: String, filter: SearchFilter): SearchPage {
         val response = api.search(query, filter.params)
-        val sections = response.at("contents", "tabbedSearchResultsRenderer", "tabs", 0, "tabRenderer", "content",
-            "sectionListRenderer", "contents").arr.orEmpty()
+        val sectionList = response.at(
+            "contents", "tabbedSearchResultsRenderer", "tabs", 0, "tabRenderer", "content", "sectionListRenderer"
+        )
+        val sections = sectionList.at("contents").arr.orEmpty()
         var top: MusicItem? = null
         val shelves = mutableListOf<Shelf>()
-        // Since late 2026 the unfiltered search is one card plus a flat list of mixed rows
+        // Since late 2026 the unfiltered search is one card plus a flat list of mixed rows.
         val loose = mutableListOf<MusicItem>()
         for (section in sections) {
             if (top == null) {
@@ -86,7 +88,30 @@ class YouTubeMusic(val api: InnerTube) {
             section.at("itemSectionRenderer", "contents").arr?.mapNotNullTo(loose) { Parse.item(it) }
         }
         if (loose.isNotEmpty()) shelves += groupByKind(loose.distinctBy { it.id }.filter { it.id != top?.id })
-        return SearchPage(top, shelves)
+        return SearchPage(top, shelves, Parse.continuationToken(sectionList))
+    }
+
+    /** Loads the next song-result page when the desktop list reaches its end. */
+    suspend fun searchNext(continuationToken: String): SearchPage {
+        require(continuationToken.isNotBlank()) { "Search continuation token must not be blank." }
+        val response = api.continuation("search", continuationToken)
+        val pageItems = response.at("continuationContents", "musicShelfContinuation", "contents").arr
+            ?: response.at("continuationContents", "sectionListContinuation", "contents").arr
+            ?: response.at("onResponseReceivedCommands", 0, "appendContinuationItemsAction", "continuationItems").arr
+            ?: response.at("onResponseReceivedActions", 0, "appendContinuationItemsAction", "continuationItems").arr
+            ?: emptyList()
+        val pageSongs = pageItems.mapNotNull { Parse.responsiveItem(it) as? Song }
+        val nestedSongs = response.findAll("musicResponsiveListItemRenderer").mapNotNull {
+            Parse.responsiveItem(buildJsonObjectOf("musicResponsiveListItemRenderer", it)) as? Song
+        }
+        val songs = (pageSongs + nestedSongs).distinctBy { it.id }
+        val nextToken = Parse.continuationToken(response.at("continuationContents", "musicShelfContinuation"))
+            ?: Parse.continuationToken(response.at("continuationContents", "sectionListContinuation"))
+            ?: Parse.continuationToken(response)
+        return SearchPage(
+            shelves = if (songs.isEmpty()) emptyList() else listOf(Shelf("Songs", songs)),
+            continuationToken = nextToken
+        )
     }
 
     private fun groupByKind(items: List<MusicItem>): List<Shelf> {

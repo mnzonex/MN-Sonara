@@ -27,7 +27,7 @@ data class DesktopUpdateInfo(
 
 sealed interface DesktopUpdateResult {
     data class Available(val update: DesktopUpdateInfo) : DesktopUpdateResult
-    data object Current : DesktopUpdateResult
+    data class Current(val latestVersion: String) : DesktopUpdateResult
     data object CheckedRecently : DesktopUpdateResult
     data class Failed(val message: String) : DesktopUpdateResult
 }
@@ -41,7 +41,7 @@ class DesktopUpdateManager(
 
     suspend fun check(force: Boolean): DesktopUpdateResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val last = preferences.getLong("lastCheckEpochMs", 0L)
+        val last = preferences.getLong("lastSuccessfulCheckEpochMs", 0L)
         if (!force && now - last in 0 until CHECK_INTERVAL_MS) {
             return@withContext DesktopUpdateResult.CheckedRecently
         }
@@ -54,7 +54,6 @@ class DesktopUpdateManager(
             .build()
         try {
             client.newCall(request).execute().use { response ->
-                preferences.putLong("lastCheckEpochMs", now)
                 if (!response.isSuccessful) {
                     return@withContext DesktopUpdateResult.Failed(
                         "GitHub update check failed (HTTP ${response.code})."
@@ -62,7 +61,9 @@ class DesktopUpdateManager(
                 }
                 val json = response.body?.string()
                     ?: return@withContext DesktopUpdateResult.Failed("GitHub returned an empty response.")
-                parseLatestRelease(json, currentVersion)
+                val result = parseLatestRelease(json, currentVersion)
+                if (result !is DesktopUpdateResult.Failed) preferences.putLong("lastSuccessfulCheckEpochMs", now)
+                result
             }
         } catch (_: Exception) {
             DesktopUpdateResult.Failed("Could not reach GitHub. Check your internet connection.")
@@ -129,6 +130,19 @@ class DesktopUpdateManager(
         }
     }
 
+    /** Installs with no windows, a few seconds from now, so the app has time to close first. */
+    fun installSilently(installer: Path): Boolean {
+        if (!Files.isRegularFile(installer) || !System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return false
+        val path = installer.toAbsolutePath().toString().replace("'", "''")
+        return runCatching {
+            ProcessBuilder(
+                "powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+                "Start-Sleep -Seconds 4; Start-Process -FilePath '$path' -ArgumentList '-quiet','-norestart' -WindowStyle Hidden -Wait"
+            ).start()
+            true
+        }.getOrDefault(false)
+    }
+
     fun launchInstaller(installer: Path): Boolean {
         if (!Files.isRegularFile(installer) || Files.size(installer) < MIN_INSTALLER_BYTES) return false
         if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return false
@@ -158,7 +172,7 @@ class DesktopUpdateManager(
                 val rawTag = release["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val version = rawTag.removePrefix("v").removePrefix("V")
                 if (version.isBlank()) return DesktopUpdateResult.Failed("The latest release has no valid version tag.")
-                if (compareVersions(version, currentVersion) <= 0) return DesktopUpdateResult.Current
+                if (compareVersions(version, currentVersion) <= 0) return DesktopUpdateResult.Current(version)
 
                 val assets = release["assets"]?.jsonArray.orEmpty()
                 val asset = assets.firstNotNullOfOrNull { item ->

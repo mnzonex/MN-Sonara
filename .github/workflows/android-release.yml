@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing source tag to build and publish (for example v0.2.0)
+        description: Existing source tag to build and publish (for example v0.2.8)
         required: true
-        default: v0.2.0
+        default: v0.2.8
         type: string
   push:
     tags:

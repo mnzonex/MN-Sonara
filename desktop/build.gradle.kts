@@ -22,6 +22,8 @@ kotlin {
 
 sourceSets {
     main {
+        // Same Phosphor icons as the Android app.
+        resources.srcDir("../app/src/main/res/drawable")
         kotlin {
             // Compile platform-neutral Android source files directly.
             // This keeps one implementation of the catalogue, stream resolver and lyric parsing.
@@ -57,8 +59,11 @@ dependencies {
 
 compose.desktop {
     application {
+        // Quicker start: light JIT, simple GC, small initial heap.
+        jvmArgs += listOf("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xms64m")
         mainClass = "com.mnzonex.sonara.desktop.MainKt"
         nativeDistributions {
+            includeAllModules = true
             targetFormats(TargetFormat.Exe)
             packageName = "MN Sonara"
             packageVersion = desktopVersion

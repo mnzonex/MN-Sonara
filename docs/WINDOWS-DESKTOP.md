@@ -1,6 +1,6 @@
 # MN Sonara Windows desktop
 
-Status: Windows x64 desktop release, source version 0.2.1.
+Status: Combined release target 0.3.15 (Android versionName 0.3.15, versionCode 18; Windows desktop package version 0.3.15).
 
 ## Architecture
 
@@ -14,10 +14,22 @@ This is a native Windows desktop application, not an Android APK running inside 
 - User-selected local music folders, recursive scan and metadata reading with jaudiotagger.
 - Shared YouTube Music catalogue discovery and stream resolution.
 - Online playback, local-file playback, queue progression and transport/seek/volume controls.
-- Existing online-source offline-download workflow; files are stored under %USERPROFILE%\Music\MN Sonara\Downloads.
+- Offline downloads save matching song artwork and lyrics sidecars where lyrics are available; files are stored under %USERPROFILE%\Music\MN Sonara\Downloads.
+- Downloaded YouTube Music tracks are preferred for playback when available, including offline launch; failed stream switches stop the previous track and offer retry.
 - Local favourites, playlists, recently played list and mixer preferences stored in Windows user preferences.
 - Shared lyrics providers and LRC parsing, with synchronized lines when provider timing is available.
-- Desktop mixer controls: Original/Warm/Vocal/Bass/Bright EQ presets, Bass Boost, Volume Lift and optional VLC spatializer filter.
+- Desktop quick mixer: Master Output and Tone & Enhancement in the player side panel; Advanced Mixer expands into the main workspace beside the persistent player.
+- Advanced mixer controls: Original/Warm/Vocal/Bass/Bright EQ presets, Bass Boost, Volume Lift, output monitor and optional VLC spatializer filter.
+- Playlist detail: upper-left Back control, playlist-aware Play/Pause and functional Repeat off/one/all modes.
+- Optional always-on-top mini player opens at the top-centre when enabled and can be moved with the mouse using its drag strip.
+- Smooth, continuous gradient seek line with a draggable thumb and animated progress interpolation.
+- A single smooth audio-level trace driven by the Windows default output endpoint's live peak meter. It reads a scalar OS level only; it does not record audio or create a second VLC decoder.
+- Close-to-tray keeps the notification-area icon and opens the floating mini-player as a utility window without a separate taskbar button; hidden main UI is released while playback continues.
+- The mini-player close icon is included in the packaged desktop resources.
+- Discovery and search pages load continuation pages near the end of the list; the Home feed adds a Best mix for you shelf from remote listening history.
+- Lazy horizontal discovery shelves and a 32 MiB LRU artwork cache; downloaded artwork is capped at 8 MiB and resized to a maximum 384 px edge before caching.
+- Live Search tab suggestions show matching songs and query completions while typing; full song results load only after Enter/Search or selecting a query suggestion.
+- Search results continue loading near the end of the list and retain a retry path when a continuation request fails.
 
 Android-only features such as MediaSession notifications/lock-screen control, MediaStore permissions, Android Room migrations and hardware-specific Android audio effects do not carry over to Windows.
 
@@ -44,7 +56,7 @@ The Windows updater reads:
 
 https://api.github.com/repos/mnzonex/MN-Sonara/releases/latest
 
-It accepts only the exact MN-Sonara-Windows-x64.exe asset on the expected GitHub release download path, requires a valid GitHub SHA-256 digest and plausible file size, then verifies the downloaded file's size, MZ executable header and SHA-256 digest. The user must choose Download and then Install. The app does not silently replace its own running executable.
+It accepts only the exact MN-Sonara-Windows-x64.exe asset on the expected GitHub release download path, requires a valid GitHub SHA-256 digest and plausible file size, then verifies the downloaded file's size, MZ executable header and SHA-256 digest. A newer release is downloaded and verified automatically. Once the user exits MN Sonara, the updater starts the WiX Burn installer with the quiet and no-restart switches; it does not install over the running process. Settings also keeps manual check, download and install controls. To verify completion, reopen the app and confirm the installed version. Successful stable-release responses alone update the separate lastSuccessfulCheckEpochMs cache; HTTP/network/invalid-response failures are never cached, and older lastCheckEpochMs failure timestamps are ignored.
 
 Every later stable release must keep these asset names stable:
 
@@ -75,4 +87,4 @@ The CI/release workflows download the pinned VLC archive and run the same stagin
 
 The Windows installer is not signed with a publicly trusted Authenticode certificate. Windows SmartScreen may display an unknown-publisher warning. The app's updater SHA-256 validation is separate from Windows publisher signing.
 
-The local build and installation smoke test are performed on a Windows 11 x64 device. This alone does not claim a physical test on every Windows 10/11 build or hardware configuration. CI verifies the Windows build and tests; further real-device playback/streaming coverage should be recorded separately.
+The local 0.3.7 installation smoke test is performed on a Windows 11 x64 device. An isolated cold launch showed the main window in 4.94 seconds (Responding=True; about 330 MiB working set). Closing that window opened the mini-player as a visible WS_EX_TOOLWINDOW without WS_EX_APPWINDOW, so it does not create a separate taskbar app button. This does not claim real speaker/headphone playback, online YouTube stream or lyrics-provider testing, or physical tests on every Windows 10/11 build and hardware configuration.

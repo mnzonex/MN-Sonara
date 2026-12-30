@@ -1,5 +1,14 @@
 package com.mnzonex.sonara.desktop
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -17,12 +26,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -100,6 +113,8 @@ private val Muted = Color(0xFFABA6C8)
 private val MainText = Color(0xFFF7F5FF)
 private val BorderTone = Color(0xFF2B2750)
 
+private object Typing { var on = false }
+
 private enum class DesktopPlayerPanel(val label: String, val glyph: String) {
     UP_NEXT("Up Next", "queue"),
     LYRICS("Lyrics", "lyrics"),
@@ -140,6 +155,8 @@ fun main() {
             }
         }
 
+        LaunchedEffect(model) { listenForMediaKeys(model) }
+
         DisposableEffect(instance, tray) {
             instance.setActivationHandler(showWindow)
             onDispose {
@@ -149,17 +166,42 @@ fun main() {
             }
         }
 
+        var miniOpen by remember { mutableStateOf(false) }
+        if (miniOpen && !windowVisible) MiniPlayerWindow(model, onOpen = { miniOpen = false; windowVisible = true }, onHide = { miniOpen = false })
         Window(
             visible = windowVisible,
             onCloseRequest = {
-                windowVisible = false
-                tray.install()
+                if (tray.install()) {
+                    windowVisible = false
+                    miniOpen = MiniPref.enabled
+                } else {
+                    // Do not hide the only window when Windows cannot create a tray icon.
+                    EventQueue.invokeLater {
+                        javax.swing.JOptionPane.showMessageDialog(
+                            Frame.getFrames().firstOrNull { it.title == "MN Sonara" },
+                            "Windows system tray is unavailable. MN Sonara will stay open.",
+                            "MN Sonara",
+                            javax.swing.JOptionPane.INFORMATION_MESSAGE
+                        )
+                    }
+                }
             },
             title = "MN Sonara",
+            icon = androidx.compose.ui.res.painterResource("branding/sonara.png"),
             state = windowState,
-            resizable = true
+            resizable = true,
+            onPreviewKeyEvent = { e ->
+                if (Typing.on || e.type != KeyEventType.KeyDown) false else when (e.key) {
+                    Key.Spacebar -> { model.togglePlayback(); true }
+                    Key.DirectionRight -> { model.next(); true }
+                    Key.DirectionLeft -> { model.previous(); true }
+                    Key.DirectionUp -> { model.setVolume(model.state.value.volume + 0.05f); true }
+                    Key.DirectionDown -> { model.setVolume(model.state.value.volume - 0.05f); true }
+                    else -> false
+                }
+            }
         ) {
-            SonaraDesktopApp(model)
+            if (windowVisible) SonaraDesktopApp(model)
         }
     }
 }
@@ -174,7 +216,13 @@ fun SonaraDesktopApp(model: DesktopAppModel) {
     val scrollScope = rememberCoroutineScope()
     var showCreatePlaylist by rememberSaveable { mutableStateOf(false) }
     var newPlaylistName by rememberSaveable { mutableStateOf("") }
+    var showSidebar by rememberSaveable { mutableStateOf(true) }
+    var showPlayer by remember { mutableStateOf(false) }
+    var showAdvancedMixer by rememberSaveable { mutableStateOf(false) }
+    var returnToPlayerAfterMixer by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.openPlayerRequest) { if (state.openPlayerRequest > 0) showPlayer = true }
 
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = AccentBright,
@@ -192,106 +240,94 @@ fun SonaraDesktopApp(model: DesktopAppModel) {
             error = Color(0xFFFF8B9B)
         )
     ) {
-        Surface(Modifier.fillMaxSize(), color = Canvas) {
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF140D25), Canvas, Color(0xFF0B1A23))
-                        )
-                    )
-            ) {
-                Sidebar(
-                    selected = state.page,
-                    onSelect = model::navigate,
-                    modifier = Modifier.width(236.dp).fillMaxHeight()
+        Surface(Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.type == PointerEventType.Press && Typing.on) focus.clearFocus()
+                }
+            }
+        }, color = Canvas) {
+            if (showAdvancedMixer) {
+                // Dedicated sound workspace: no page navigation or bottom player strip.
+                AdvancedMixerWorkspace(
+                    state = state,
+                    model = model,
+                    onBack = { showAdvancedMixer = false; if (returnToPlayerAfterMixer) showPlayer = true; returnToPlayerAfterMixer = false },
+                    onDone = { showAdvancedMixer = false; if (returnToPlayerAfterMixer) showPlayer = true; returnToPlayerAfterMixer = false }
                 )
-
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    TopBar(
-                        page = state.page,
-                        query = state.searchQuery,
-                        onQueryChange = model::updateSearchQuery,
-                        onSearch = model::search,
-                        onCreatePlaylist = { showCreatePlaylist = true }
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF140D25), Canvas, Color(0xFF0B1A23))
+                            )
+                        )
+                ) {
+                    if (!showSidebar) IconButton(onClick = { showSidebar = true }) {
+                        SonaraGlyph("menu", MainText, 18.dp)
+                    }
+                    if (showSidebar) Sidebar(
+                        selected = state.page,
+                        onSelect = model::navigate,
+                        onHide = { showSidebar = false },
+                        modifier = Modifier.width(236.dp).fillMaxHeight()
                     )
 
-                    Row(
-                        Modifier.weight(1f).fillMaxWidth().padding(start = 20.dp, end = 18.dp, bottom = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        Box(Modifier.weight(0.62f).fillMaxHeight()) {
-                            MainContent(
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        TopBar(
+                            page = state.page,
+                            query = state.searchQuery,
+                            onQueryChange = model::updateSearchQuery,
+                            onSearch = { focus.clearFocus(); model.search() },
+                            onOpenSearch = { model.navigate(DesktopPage.Search) },
+                            onCreatePlaylist = { showCreatePlaylist = true }
+                        )
+
+                        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        // The side player shrinks with the window and slides away when there is no room.
+                        val panelWidth = (maxWidth * 0.36f).coerceIn(280.dp, 620.dp)
+                        val showPanel = maxWidth >= 780.dp
+                        Row(
+                            Modifier.fillMaxSize().padding(start = 20.dp, end = 18.dp, bottom = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                MainContent(
+                                    state = state,
+                                    model = model,
+                                    onCreatePlaylist = { showCreatePlaylist = true },
+                                    scrollState = mainScrollState,
+                                    listState = mainListState
+                                )
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                showPanel,
+                                enter = androidx.compose.animation.expandHorizontally() + androidx.compose.animation.fadeIn(),
+                                exit = androidx.compose.animation.shrinkHorizontally() + androidx.compose.animation.fadeOut()
+                            ) { NowPlayingPanel(
                                 state = state,
                                 model = model,
-                                onCreatePlaylist = { showCreatePlaylist = true },
-                                scrollState = mainScrollState,
-                                listState = mainListState
-                            )
-                            PaneScrollControls(
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(9.dp),
-                                onUp = {
-                                    scrollScope.launch {
-                                        if (state.page == DesktopPage.Home || state.page == DesktopPage.Settings) {
-                                            mainScrollState.animateScrollTo(0)
-                                        } else if (mainListState.layoutInfo.totalItemsCount > 0) {
-                                            mainListState.animateScrollToItem(0)
-                                        }
-                                    }
-                                },
-                                onDown = {
-                                    scrollScope.launch {
-                                        if (state.page == DesktopPage.Home || state.page == DesktopPage.Settings) {
-                                            mainScrollState.animateScrollTo(mainScrollState.maxValue)
-                                        } else {
-                                            val last = mainListState.layoutInfo.totalItemsCount - 1
-                                            if (last >= 0) mainListState.animateScrollToItem(last)
-                                        }
-                                    }
-                                }
-                            )
+                                modifier = Modifier.width(panelWidth).fillMaxHeight(),
+                                scrollState = playerScrollState,
+                                listState = playerListState,
+                                onOpenAdvancedMixer = { returnToPlayerAfterMixer = false; showAdvancedMixer = true }
+                            ) }
                         }
-                        NowPlayingPanel(
-                            state = state,
-                            model = model,
-                            modifier = Modifier.weight(0.38f).fillMaxHeight(),
-                            scrollState = playerScrollState,
-                            listState = playerListState
-                        )
-                    }
-
-                    PlayerBar(state = state, model = model)
-                }
-
-                state.errorMessage?.let { message ->
-                    LaunchedEffect(message) {
-                        kotlinx.coroutines.delay(6500)
-                        model.dismissMessage()
+                        }
+                        Box(Modifier.clickable(enabled = state.currentTrack != null) { showPlayer = true }) {
+                            PlayerBar(state = state, model = model)
+                        }
                     }
                 }
             }
 
-            if (state.statusMessage != null || state.errorMessage != null) {
-                val message = state.errorMessage ?: state.statusMessage.orEmpty()
-                Surface(
-                    modifier = Modifier.padding(18.dp),
-                    color = if (state.errorMessage != null) Color(0xFF3A1E32) else Color(0xFF1D1B39),
-                    shape = RoundedCornerShape(18.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderTone),
-                    shadowElevation = 12.dp
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { SonaraGlyph(if (state.errorMessage != null) "close" else "check", if (state.errorMessage != null) Color(0xFFFF8B9B) else Cyan, 16.dp) }
-                        Text(message, color = MainText, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        TextButton(onClick = model::dismissMessage) { Text("Dismiss", color = AccentBright) }
-                    }
-                }
-            }
+            if (showPlayer) PlayerScreen(state, model, onAdvancedMixer = { returnToPlayerAfterMixer = true; showPlayer = false; showAdvancedMixer = true }) { showPlayer = false }
+
+            NotificationHost(state, model)
+
         }
 
         if (showCreatePlaylist) {
@@ -300,7 +336,9 @@ fun SonaraDesktopApp(model: DesktopAppModel) {
                 containerColor = PanelRaised,
                 title = { Text("Create playlist", color = MainText) },
                 text = {
+                    DisposableEffect(Unit) { onDispose { Typing.on = false } }
                     OutlinedTextField(
+                        modifier = Modifier.onFocusChanged { Typing.on = it.isFocused },
                         value = newPlaylistName,
                         onValueChange = { newPlaylistName = it },
                         label = { Text("Playlist name") },
@@ -324,7 +362,7 @@ fun SonaraDesktopApp(model: DesktopAppModel) {
                             showCreatePlaylist = false
                         },
                         enabled = newPlaylistName.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
                     ) { Text("Create") }
                 },
                 dismissButton = {
@@ -339,6 +377,7 @@ fun SonaraDesktopApp(model: DesktopAppModel) {
 private fun Sidebar(
     selected: DesktopPage,
     onSelect: (DesktopPage) -> Unit,
+    onHide: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -365,7 +404,8 @@ private fun Sidebar(
                 }
             }
 
-            Spacer(Modifier.height(34.dp))
+            IconButton(onClick = onHide, modifier = Modifier.align(Alignment.End).size(30.dp)) { SonaraGlyph("menu", Muted, 16.dp) }
+            Spacer(Modifier.height(8.dp))
             SidebarLabel("LISTEN")
             NavigationItem(DesktopPage.Home, "home", selected == DesktopPage.Home) { onSelect(DesktopPage.Home) }
             NavigationItem(DesktopPage.Search, "search", selected == DesktopPage.Search) { onSelect(DesktopPage.Search) }
@@ -381,6 +421,7 @@ private fun Sidebar(
             HorizontalDivider(color = BorderTone.copy(alpha = 0.75f))
             Spacer(Modifier.height(13.dp))
             NavigationItem(DesktopPage.Settings, "settings", selected == DesktopPage.Settings) { onSelect(DesktopPage.Settings) }
+            NavigationItem(DesktopPage.About, "info", selected == DesktopPage.About) { onSelect(DesktopPage.About) }
             Spacer(Modifier.height(16.dp))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
@@ -436,6 +477,7 @@ private fun TopBar(
     query: String,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
+    onOpenSearch: () -> Unit,
     onCreatePlaylist: () -> Unit
 ) {
     Row(
@@ -454,6 +496,7 @@ private fun TopBar(
                     DesktopPage.Playlists -> "Made for every mood."
                     DesktopPage.Downloads -> "Your music, offline."
                     DesktopPage.Settings -> "Make Sonara yours."
+                    DesktopPage.About -> "The people and tools behind your music."
                 },
                 color = MainText,
                 fontSize = 17.sp,
@@ -462,9 +505,13 @@ private fun TopBar(
         }
 
         OutlinedTextField(
+
             value = query,
             onValueChange = onQueryChange,
-            modifier = Modifier.width(350.dp).height(54.dp),
+            modifier = Modifier.width(350.dp).height(54.dp).onFocusChanged {
+                Typing.on = it.isFocused
+                if (it.isFocused) onOpenSearch()
+            },
             singleLine = true,
             placeholder = { Text("Search songs, artists or albums", fontSize = 12.sp, color = Muted) },
             leadingIcon = { SonaraGlyph("search", Muted, 19.dp) },
@@ -481,7 +528,7 @@ private fun TopBar(
         Button(
             onClick = onCreatePlaylist,
             shape = RoundedCornerShape(15.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = AccentBright),
+            colors = ButtonDefaults.buttonColors(containerColor = AccentBright, contentColor = Color.White),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 15.dp, vertical = 12.dp)
         ) {
             SonaraGlyph("plus", Color(0xFF1B0A36), 17.dp)
@@ -498,18 +545,12 @@ private fun MainContent(
     scrollState: ScrollState,
     listState: LazyListState
 ) {
-    when (state.page) {
-        DesktopPage.Home -> HomeContent(state, model, scrollState)
-        DesktopPage.Search -> TrackPage(
-            title = "Search results",
-            subtitle = if (state.searchQuery.isBlank()) "Find something to listen to." else "Results for: " + state.searchQuery,
-            tracks = state.searchResults,
-            loading = state.loading,
-            model = model,
-            emptyTitle = "Search for a song",
-            emptySubtitle = "Use the search box above to explore the music catalogue.",
-            listState = listState
-        )
+    // Each new page fades in instead of flashing into place.
+    val fade = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(state.page) { fade.snapTo(0f); fade.animateTo(1f, androidx.compose.animation.core.tween(260)) }
+    Box(Modifier.graphicsLayer { alpha = fade.value }) { when (state.page) {
+        DesktopPage.Home -> HomeContent(state, model, listState)
+        DesktopPage.Search -> SearchContent(state, model, listState)
         DesktopPage.Library -> TrackPage(
             title = "Your library",
             subtitle = state.libraryTracks.size.toString() + " tracks on this PC",
@@ -539,66 +580,310 @@ private fun MainContent(
         )
         DesktopPage.Playlists -> PlaylistsContent(state, model, onCreatePlaylist, listState)
         DesktopPage.Settings -> SettingsContent(state, model, scrollState)
-    }
+        DesktopPage.About -> AboutContent(scrollState)
+    } }
 }
 
 @Composable
-private fun HomeContent(state: DesktopUiState, model: DesktopAppModel, scrollState: ScrollState) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scrollState).padding(end = 7.dp, bottom = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+private fun HomeContent(state: DesktopUiState, model: DesktopAppModel, listState: LazyListState) {
+    LaunchedEffect(
+        listState, state.homeShelves.size, state.homeContinuationToken,
+        state.homeLoadingMore, state.homeLoadFailed
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().height(184.dp),
-            color = PanelRaised,
-            shape = RoundedCornerShape(28.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
-        ) {
-            Box(
-                Modifier.fillMaxSize()
-                    .background(Brush.linearGradient(listOf(Color(0xFF241747), Color(0xFF27204C), Color(0xFF123744))))
-                    .padding(horizontal = 26.dp, vertical = 22.dp)
-            ) {
-                Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(0.72f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("YOUR SOUND. YOUR SPACE.", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                    Text("Find your next\nfavourite.", color = MainText, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
-                    Text("Discover music, build playlists and keep your favourites close.", color = MainText.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 2)
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            layout.totalItemsCount > 0 &&
+                (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 8
+        }.distinctUntilChanged().collect { nearEnd ->
+            if (nearEnd) model.loadMoreHome()
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().padding(end = 7.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        item(key = "featured") { FeaturedBanner(state, model) }
+        item(key = "moods") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Sinhala hits", "Chill", "Workout", "Focus", "Party", "Romance", "Sleep", "New releases").forEach { mood ->
+                    SuggestionChip(onClick = { model.updateSearchQuery(mood); model.search() }, label = { Text(mood) })
                 }
-                SonaraBrandmark(modifier = Modifier.align(Alignment.CenterEnd), size = 122.dp)
             }
         }
         if (state.recentlyPlayed.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Recently played", color = MainText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("Pick up where you left off", color = Muted, fontSize = 10.sp)
-                    }
-                    Text(state.recentlyPlayed.size.toString() + " tracks", color = Muted, fontSize = 9.sp)
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    state.recentlyPlayed.take(12).forEach { track -> ShelfTrackCard(track, onClick = { model.play(track, state.recentlyPlayed) }) }
+            item(key = "recently-played") {
+                DiscoveryShelf(
+                    title = "Recently played",
+                    subtitle = "Pick up where you left off",
+                    tracks = state.recentlyPlayed.take(24),
+                    onPlay = { track -> model.play(track, state.recentlyPlayed) }
+                )
+            }
+        }
+        val personal = state.personalizedMix.ifEmpty { state.favoriteTracks.filterNot { it.isLocal } }
+        if (personal.isNotEmpty()) {
+            item(key = "best-mix-for-you") {
+                DiscoveryShelf(
+                    title = "Best mix for you",
+                    subtitle = if (state.personalizedMix.isNotEmpty()) "Based on the music you listen to" else "A mix from your liked songs",
+                    tracks = personal,
+                    onPlay = { track -> model.play(track, personal) }
+                )
+            }
+        } else if (state.personalizedMixLoading) {
+            item(key = "personal-mix-loading") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    CircularProgressIndicator(Modifier.size(15.dp), color = AccentBright, strokeWidth = 2.dp)
+                    Text("Building your mix…", color = Muted, fontSize = 11.sp)
                 }
             }
         }
         if (state.loading && state.homeShelves.isEmpty()) {
-            Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = AccentBright) }
+            item(key = "home-loading") {
+                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = AccentBright)
+                }
+            }
         } else if (state.homeShelves.isEmpty()) {
-            EmptyState("Your listening space is ready", "Connect to the internet to load the music catalogue.")
+            item(key = "home-empty") {
+                Column(Modifier.fillMaxWidth().height(220.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                    Text("Could not load music", color = MainText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Check your internet connection and try again.", color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = model::loadHome) { Text("Try again") }
+                }
+            }
         } else {
-            state.homeShelves.forEach { shelf ->
+            items(
+                state.homeShelves,
+                key = { shelf -> "home:${shelf.title}:${shelf.items.firstOrNull()?.id.orEmpty()}" }
+            ) { shelf ->
                 val tracks = remember(shelf) { model.tracksFromShelf(shelf) }
                 if (tracks.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(shelf.title, color = MainText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                shelf.subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted, fontSize = 10.sp) }
-                            }
-                            Text(tracks.size.toString() + " tracks", color = Muted, fontSize = 9.sp)
+                    DiscoveryShelf(
+                        title = shelf.title,
+                        subtitle = shelf.subtitle ?: "Picked from YouTube Music",
+                        tracks = tracks,
+                        onPlay = { track -> model.play(track, tracks) }
+                    )
+                }
+            }
+        }
+        if (state.homeLoadingMore) {
+            item(key = "home-loading-more") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = AccentBright, strokeWidth = 2.dp)
+                }
+            }
+        } else if (state.homeLoadFailed) {
+            item(key = "home-load-failed") {
+                TextButton(onClick = model::retryHomeLoadMore, modifier = Modifier.fillMaxWidth()) {
+                    Text("Could not load more. Tap to retry.", color = AccentBright)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoveryShelf(
+    title: String,
+    subtitle: String,
+    tracks: List<Track>,
+    onPlay: (Track) -> Unit
+) {
+    if (tracks.isEmpty()) return
+    val rowState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val visibleEnd = rowState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+    val shelfItems = tracks.take(36)
+    val canMoveBack = rowState.firstVisibleItemIndex > 0
+    val canMoveForward = visibleEnd < shelfItems.lastIndex
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = MainText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(subtitle, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(30.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Color(0x2EC8A7FF), Color(0x1E1ECCD4), Color(0x14FFFFFF))))
+                        .border(1.dp, Color.White.copy(alpha = if (canMoveBack) 0.16f else 0.055f), CircleShape)
+                        .clickable(enabled = canMoveBack) {
+                            scope.launch { rowState.animateScrollToItem((rowState.firstVisibleItemIndex - 4).coerceAtLeast(0)) }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        androidx.compose.ui.res.painterResource("ph_caret_left.xml"),
+                        "Scroll ${title} left",
+                        Modifier.size(15.dp),
+                        if (canMoveBack) Color(0xFFE8DFFF) else Muted.copy(alpha = 0.32f)
+                    )
+                }
+                Box(
+                    modifier = Modifier.size(30.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Color(0x2EC8A7FF), Color(0x1E1ECCD4), Color(0x14FFFFFF))))
+                        .border(1.dp, Color.White.copy(alpha = if (canMoveForward) 0.16f else 0.055f), CircleShape)
+                        .clickable(enabled = canMoveForward) {
+                            scope.launch { rowState.animateScrollToItem((rowState.firstVisibleItemIndex + 4).coerceAtMost(shelfItems.lastIndex)) }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        androidx.compose.ui.res.painterResource("ph_caret_right.xml"),
+                        "Scroll ${title} right",
+                        Modifier.size(15.dp),
+                        if (canMoveForward) Color(0xFFE8DFFF) else Muted.copy(alpha = 0.32f)
+                    )
+                }
+            }
+        }
+        // Four cards always fill the row, whatever the window size.
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cardWidth = ((maxWidth - 30.dp) / 4).coerceAtLeast(110.dp)
+            LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(shelfItems, key = { it.id }) { track ->
+                    ShelfTrackCard(track, cardWidth, onClick = { onPlay(track) })
+                }
+            }
+        }
+    }
+}
+@Composable
+private fun ShelfTrackCard(track: Track, cardWidth: Dp = 184.dp, onClick: () -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Column(
+        Modifier.width(cardWidth).clip(RoundedCornerShape(18.dp))
+            .background(if (hovered) PanelRaised else Color.Transparent)
+            .hoverable(interaction)
+            .clickable(onClick = onClick).padding(8.dp)
+    ) {
+        Box {
+            Box(Modifier.clip(RoundedCornerShape(14.dp)).shine()) { Artwork(track.artworkUri, cardWidth - 16.dp, 14.dp, track.title) }
+            if (hovered) Box(
+                Modifier.align(Alignment.BottomEnd).padding(8.dp).size(42.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape).background(AccentBright),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(androidx.compose.ui.res.painterResource("ph_play.xml"), "Play", Modifier.size(20.dp), Color(0xFF1B0A36))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(track.title, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(track.artist, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun SearchContent(state: DesktopUiState, model: DesktopAppModel, listState: LazyListState) {
+    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { requester.requestFocus() }
+
+    if (state.searchSubmitted) {
+        TrackPage(
+            title = "Search results",
+            subtitle = if (state.searchQuery.isBlank()) "Find your next favourite." else "Results for: " + state.searchQuery,
+            tracks = state.searchResults,
+            loading = state.loading,
+            model = model,
+            emptyTitle = "No songs found",
+            emptySubtitle = "Try another song title or artist.",
+            listState = listState,
+            showHero = false,
+            topContent = {
+                SearchField(
+                    query = state.searchQuery,
+                    onQueryChange = model::updateSearchQuery,
+                    onSearch = model::search,
+                    requester = requester
+                )
+            }
+        )
+    } else {
+        Column(Modifier.fillMaxSize().padding(end = 8.dp)) {
+            SearchField(
+                query = state.searchQuery,
+                onQueryChange = model::updateSearchQuery,
+                onSearch = model::search,
+                requester = requester
+            )
+
+            when {
+                state.searchQuery.isBlank() -> EmptyState(
+                    "Search for a song",
+                    "Start typing to see live song and search suggestions."
+                )
+                state.searchSuggestionsLoading &&
+                    state.searchSuggestionTracks.isEmpty() &&
+                    state.searchSuggestionTexts.isEmpty() -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(Modifier.size(22.dp), color = AccentBright, strokeWidth = 2.dp)
+                            Text("Finding suggestions…", color = Muted, fontSize = 11.sp)
                         }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            tracks.forEach { track -> ShelfTrackCard(track, onClick = { model.play(track, tracks) }) }
+                    }
+                }
+                state.searchSuggestionTracks.isEmpty() && state.searchSuggestionTexts.isEmpty() ->
+                    EmptyState("No suggestions yet", "Try a different title, artist or a shorter search.")
+                else -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 18.dp)
+                ) {
+                    if (state.searchSuggestionTracks.isNotEmpty()) {
+                        item(key = "live-song-suggestions-title") {
+                            Text(
+                                "SONG SUGGESTIONS",
+                                color = AccentBright,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp,
+                                modifier = Modifier.padding(start = 4.dp, top = 7.dp, bottom = 3.dp)
+                            )
+                        }
+                        items(state.searchSuggestionTracks, key = { "suggested-song:" + it.id }) { track ->
+                            TrackRow(
+                                model = model,
+                                track = track,
+                                isCurrent = state.currentTrack?.id == track.id,
+                                isFavorite = state.favoriteTracks.any { it.id == track.id },
+                                isDownloading = state.downloadingTrackId == track.id,
+                                isDownloaded = state.downloadedCopy(track) != null,
+                                onPlay = { model.play(track, state.searchSuggestionTracks) },
+                                onFavorite = { model.toggleFavorite(track) },
+                                onDownload = { model.download(track) },
+                                playlists = model.playlistNames(),
+                                onAddToPlaylist = { name -> model.addToPlaylist(track, name) }
+                            )
+                        }
+                    }
+                    if (state.searchSuggestionTexts.isNotEmpty()) {
+                        item(key = "live-query-suggestions-title") {
+                            Text(
+                                "SEARCH SUGGESTIONS",
+                                color = AccentBright,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp,
+                                modifier = Modifier.padding(start = 4.dp, top = 9.dp, bottom = 3.dp)
+                            )
+                        }
+                        items(state.searchSuggestionTexts.distinct(), key = { "suggested-query:" + it }) { suggestion ->
+                            SearchSuggestionRow(
+                                text = suggestion,
+                                onClick = {
+                                    model.updateSearchQuery(suggestion)
+                                    model.search()
+                                }
+                            )
                         }
                     }
                 }
@@ -606,18 +891,57 @@ private fun HomeContent(state: DesktopUiState, model: DesktopAppModel, scrollSta
         }
     }
 }
+
 @Composable
-private fun ShelfTrackCard(track: Track, onClick: () -> Unit) {
-    Column(
-        Modifier.width(148.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(5.dp)
-    ) {
-        Artwork(track.artworkUri, 138.dp, 14.dp)
-        Spacer(Modifier.height(8.dp))
-        Text(track.title, color = MainText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(track.artist, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+private fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    requester: androidx.compose.ui.focus.FocusRequester
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier.fillMaxWidth().height(58.dp).padding(bottom = 5.dp)
+            .focusRequester(requester).onFocusChanged { Typing.on = it.isFocused },
+        singleLine = true,
+        placeholder = { Text("Search songs, artists or albums", fontSize = 13.sp, color = Muted) },
+        leadingIcon = { SonaraGlyph("search", AccentBright, 20.dp) },
+        trailingIcon = {
+            if (query.isNotBlank()) IconButton(onClick = { onQueryChange("") }) {
+                SonaraGlyph("close", Muted, 18.dp)
+            }
+        },
+        colors = inputColors(),
+        shape = RoundedCornerShape(17.dp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() })
+    )
 }
 
+@Composable
+private fun SearchSuggestionRow(text: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.035f))
+            .border(1.dp, BorderTone.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Text("⌕", color = AccentBright, fontSize = 19.sp)
+        Text(
+            text,
+            modifier = Modifier.weight(1f),
+            color = MainText,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text("↗", color = Muted, fontSize = 13.sp)
+    }
+}
 @Composable
 private fun TrackPage(
     title: String,
@@ -627,29 +951,100 @@ private fun TrackPage(
     emptyTitle: String,
     emptySubtitle: String,
     loading: Boolean = false,
-    listState: LazyListState
+    listState: LazyListState,
+    showHero: Boolean = true,
+    topContent: @Composable () -> Unit = {}
 ) {
+    val ui by model.state.collectAsState()
+    LaunchedEffect(ui.page, tracks.size, ui.searchLoadingMore, ui.searchLoadFailed, listState) {
+        if (ui.page == DesktopPage.Search) {
+            snapshotFlow {
+                val layout = listState.layoutInfo
+                layout.totalItemsCount > 0 &&
+                    (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 8
+            }.distinctUntilChanged().collect { nearEnd ->
+                if (nearEnd) model.loadMoreSearchResults()
+            }
+        }
+    }
     Column(Modifier.fillMaxSize().padding(end = 8.dp)) {
-        Column(Modifier.padding(bottom = 18.dp)) {
-            Text(title, color = MainText, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Muted, fontSize = 12.sp)
+        ui.downloadingTrack?.takeIf { ui.page == DesktopPage.Downloads }?.let { active ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    val part = if (ui.downloadTotalBytes > 0) ui.downloadBytes.toFloat() / ui.downloadTotalBytes else 0f
+                    Text("Downloading ${active.title}  ${(part * 100).toInt()}%", color = MainText, fontSize = 12.sp, maxLines = 1)
+                    androidx.compose.material3.LinearProgressIndicator(progress = { part }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                }
+                TextButton(onClick = model::cancelDownload) { Text("Cancel") }
+            }
+        }
+        if (ui.page == DesktopPage.Downloads) ui.downloadQueue.forEach { queued ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Waiting: ${queued.title}", color = Muted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                TextButton(onClick = { model.cancelQueued(queued.id) }) { Text("Cancel") }
+            }
+        }
+        topContent()
+        val gridPage = ui.page == DesktopPage.Library || ui.page == DesktopPage.Favorites || ui.page == DesktopPage.Downloads
+        if (gridPage) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            ViewToggle(LibraryView.grid) { LibraryView.toggle() }
+            Spacer(Modifier.width(4.dp))
+            Text("${tracks.size} songs", color = Muted, fontSize = 12.sp)
+        } else if (showHero) {
+            PageHero(title, subtitle + if (tracks.isEmpty()) "" else "  •  ${tracks.size} songs") {
+                if (tracks.isNotEmpty()) {
+                    Button(onClick = { model.play(tracks.first(), tracks) }) { Text("Play all") }
+                    Button(onClick = { tracks.shuffled().let { model.play(it.first(), it) } }, colors = ButtonDefaults.buttonColors(containerColor = PanelRaised, contentColor = Color.White)) { Text("Shuffle") }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = MainText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = Muted, fontSize = 10.sp)
+            }
         }
         when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Accent) }
             tracks.isEmpty() -> EmptyState(emptyTitle, emptySubtitle)
+            gridPage && LibraryView.grid -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(4) /* four per row, like Home */,
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(tracks.size, key = { tracks[it].id }) { index ->
+                    val track = tracks[index]
+                    androidx.compose.foundation.layout.BoxWithConstraints { ShelfTrackCard(track, maxWidth) { model.play(track, tracks) } }
+                }
+            }
             else -> LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(tracks, key = { it.id }) { track ->
                     TrackRow(
+                        model = model,
                         track = track,
-                        isCurrent = model.state.value.currentTrack?.id == track.id,
-                        isFavorite = model.state.value.favoriteTracks.any { it.id == track.id },
-                        isDownloading = model.state.value.downloadingTrackId == track.id,
+                        isCurrent = ui.currentTrack?.id == track.id,
+                        isFavorite = ui.favoriteTracks.any { it.id == track.id },
+                        isDownloading = ui.downloadingTrackId == track.id,
+                        isDownloaded = ui.downloadedCopy(track) != null,
                         onPlay = { model.play(track, tracks) },
                         onFavorite = { model.toggleFavorite(track) },
                         onDownload = { model.download(track) },
                         playlists = model.playlistNames(),
                         onAddToPlaylist = { name -> model.addToPlaylist(track, name) }
                     )
+                }
+                if (ui.page == DesktopPage.Search && ui.searchLoadingMore) {
+                    item(key = "search-loading-more") {
+                        Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(20.dp), color = AccentBright, strokeWidth = 2.dp)
+                        }
+                    }
+                } else if (ui.page == DesktopPage.Search && ui.searchLoadFailed) {
+                    item(key = "search-load-failed") {
+                        TextButton(onClick = model::retrySearchLoadMore, modifier = Modifier.fillMaxWidth()) {
+                            Text("Could not load more songs. Tap to retry.", color = AccentBright)
+                        }
+                    }
                 }
             }
         }
@@ -657,38 +1052,45 @@ private fun TrackPage(
 }
 
 @Composable
+private fun PageHero(title: String, subtitle: String, actions: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF2B1B55), Color(0xFF241A40), Color(0xFF122F3B))))
+            .padding(22.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = MainText, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Muted, fontSize = 12.sp)
+        }
+        actions()
+    }
+}
+
+@Composable
 private fun PlaylistsContent(state: DesktopUiState, model: DesktopAppModel, onCreatePlaylist: () -> Unit, listState: LazyListState) {
     val selected = state.selectedPlaylist
     Column(Modifier.fillMaxSize().padding(end = 7.dp)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(selected ?: "Your playlists", color = MainText, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text(if (selected == null) "Collections made by you." else "Your saved tracks in this playlist.", color = Muted, fontSize = 11.sp)
-            }
-            if (selected == null) {
-                Button(onClick = onCreatePlaylist, colors = ButtonDefaults.buttonColors(containerColor = AccentBright), shape = RoundedCornerShape(14.dp)) {
-                    SonaraGlyph("plus", Color(0xFF1B0A36), 16.dp)
-                    Spacer(Modifier.width(7.dp))
-                    Text("New playlist", color = Color(0xFF1B0A36), fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                }
-            } else {
-                Button(onClick = model::showPlaylists, colors = ButtonDefaults.buttonColors(containerColor = PanelRaised), shape = RoundedCornerShape(13.dp)) {
-                    SonaraGlyph("back", MainText, 16.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("All playlists", color = MainText, fontSize = 11.sp)
-                }
-            }
-        }
+        if (selected == null) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${state.playlists.size} playlists", color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.width(12.dp))
+            TextButton(onClick = onCreatePlaylist) { Text("+ New playlist", color = AccentBright) }
+        } else PlaylistHeader(selected, model)
         if (selected != null) {
             val tracks = model.playlistTracks(selected)
             if (tracks.isEmpty()) EmptyState("This playlist is empty", "Add songs from your library or search results.")
-            else LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                items(tracks, key = { it.id }) { track ->
+            else ReorderList(
+                tracks, { it.id },
+                { from, to -> model.reorderPlaylist(selected, tracks.map { it.id }.toMutableList().apply { add(to, removeAt(from)) }) },
+                state = listState
+            ) { track ->
                     TrackRow(
+                        model = model,
                         track = track,
                         isCurrent = state.currentTrack?.id == track.id,
                         isFavorite = state.favoriteTracks.any { it.id == track.id },
                         isDownloading = state.downloadingTrackId == track.id,
+                        isDownloaded = state.downloadedCopy(track) != null,
                         onPlay = { model.play(track, tracks) },
                         onFavorite = { model.toggleFavorite(track) },
                         onDownload = { model.download(track) },
@@ -696,13 +1098,30 @@ private fun PlaylistsContent(state: DesktopUiState, model: DesktopAppModel, onCr
                         onAddToPlaylist = { name -> model.addToPlaylist(track, name) }
                     )
                 }
-            }
         } else if (state.playlists.isEmpty()) {
             EmptyState("Create your first playlist", "Collect the songs you want to come back to.")
         } else {
             LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.playlists.keys.toList(), key = { it }) { name ->
                     var menuExpanded by remember(name) { mutableStateOf(false) }
+                    var dialog by remember(name) { mutableStateOf("") }
+                    var renamed by remember(name) { mutableStateOf(name) }
+                    if (dialog.isNotEmpty()) AlertDialog(
+                        onDismissRequest = { dialog = "" },
+                        title = { Text(if (dialog == "rename") "Rename playlist" else "Delete $name?") },
+                        text = {
+                            DisposableEffect(Unit) { onDispose { Typing.on = false } }
+                            if (dialog == "rename") OutlinedTextField(renamed, { renamed = it }, singleLine = true, modifier = Modifier.onFocusChanged { Typing.on = it.isFocused })
+                            else Text("The songs stay on this PC.")
+                        },
+                        confirmButton = {
+                            TextButton(enabled = renamed.isNotBlank(), onClick = {
+                                if (dialog == "rename") model.renamePlaylist(name, renamed) else model.deletePlaylist(name)
+                                dialog = ""
+                            }) { Text(if (dialog == "rename") "Rename" else "Delete") }
+                        },
+                        dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
+                    )
                     Surface(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { model.openPlaylist(name) },
                         color = Color(0xC916122B),
@@ -710,9 +1129,7 @@ private fun PlaylistsContent(state: DesktopUiState, model: DesktopAppModel, onCr
                         border = androidx.compose.foundation.BorderStroke(1.dp, BorderTone.copy(alpha = 0.8f))
                     ) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(52.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(Accent, Fuchsia))), contentAlignment = Alignment.Center) {
-                                SonaraGlyph("playlist", Color.White, 25.dp)
-                            }
+                            PlaylistCover(name, model, 56.dp)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(name, color = MainText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text((state.playlists[name]?.size ?: 0).toString() + " tracks", color = Muted, fontSize = 10.sp)
@@ -720,10 +1137,11 @@ private fun PlaylistsContent(state: DesktopUiState, model: DesktopAppModel, onCr
                             Box {
                                 IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(34.dp)) { SonaraGlyph("more", Muted, 19.dp) }
                                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                    DropdownMenuItem(text = { Text("Rename") }, onClick = { dialog = "rename"; menuExpanded = false })
                                     DropdownMenuItem(
                                         text = { Text("Delete playlist") },
                                         leadingIcon = { SonaraGlyph("close", Color(0xFFFF8B9B), 16.dp) },
-                                        onClick = { model.deletePlaylist(name); menuExpanded = false }
+                                        onClick = { dialog = "delete"; menuExpanded = false }
                                     )
                                 }
                             }
@@ -736,111 +1154,359 @@ private fun PlaylistsContent(state: DesktopUiState, model: DesktopAppModel, onCr
     }
 }
 @Composable
-private fun SettingsContent(state: DesktopUiState, model: DesktopAppModel, scrollState: ScrollState) {
-    Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(end = 7.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("Settings", color = MainText, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text("Set up Sonara for this PC.", color = Muted, fontSize = 11.sp)
-        }
-        SettingsCard("Music library", "Folders Sonara scans for local music files.") {
-            if (state.musicFolders.isEmpty()) Text("No music folders have been added yet.", color = Muted, fontSize = 11.sp)
-            state.musicFolders.forEach { folder ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    SonaraGlyph("library", Cyan, 18.dp)
-                    Text(folder, color = MainText, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    IconButton(onClick = { model.removeMusicFolder(folder) }, modifier = Modifier.size(30.dp)) { SonaraGlyph("close", Muted, 15.dp) }
-                }
-            }
-            Button(onClick = model::addMusicFolder, colors = ButtonDefaults.buttonColors(containerColor = AccentBright), shape = RoundedCornerShape(13.dp)) {
-                SonaraGlyph("plus", Color(0xFF1B0A36), 16.dp)
-                Spacer(Modifier.width(7.dp))
-                Text("Add music folder", color = Color(0xFF1B0A36), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        SettingsCard("Downloads", "Downloaded audio is saved on this PC.") {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SonaraGlyph("download", AccentBright, 19.dp)
-                Text(System.getProperty("user.home") + "\\Music\\MN Sonara\\Downloads", color = Muted, fontSize = 11.sp)
-            }
-        }
-
-        SettingsCard("App updates", "Installer integrity is checked against official MN Sonara GitHub release metadata.") {
-            Text(state.updateStatusMessage ?: "Automatic checks run at most once every 24 hours.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Button(
-                    onClick = { model.checkForUpdates(force = true) },
-                    enabled = !state.updateChecking && !state.updateDownloading,
-                    colors = ButtonDefaults.buttonColors(containerColor = PanelRaised),
-                    shape = RoundedCornerShape(13.dp)
-                ) {
-                    if (state.updateChecking) CircularProgressIndicator(Modifier.size(15.dp), color = AccentBright, strokeWidth = 2.dp)
-                    else SonaraGlyph("check", AccentBright, 16.dp)
-                    Spacer(Modifier.width(7.dp))
-                    Text(if (state.updateChecking) "Checking" else "Check for updates", fontSize = 11.sp)
-                }
-                when {
-                    state.updateDownloading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentBright)
-                    state.downloadedInstaller != null -> Button(onClick = model::installUpdate, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF236657))) { Text("Install update", fontSize = 11.sp) }
-                    state.availableUpdate != null -> Button(onClick = model::downloadUpdate, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Download " + state.availableUpdate.version, fontSize = 11.sp) }
+private fun AboutContent(scrollState: ScrollState) {
+    var linkError by remember { mutableStateOf<String?>(null) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(scrollState).padding(end = 7.dp, bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(15.dp)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = Color.Transparent,
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66B794FF))
+        ) {
+            Row(
+                Modifier.background(Brush.linearGradient(listOf(Color(0xFF38265F), Color(0xFF211B42), Color(0xFF143541))))
+                    .padding(horizontal = 22.dp, vertical = 22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Box(
+                    Modifier.size(78.dp).clip(RoundedCornerShape(23.dp))
+                        .background(Color.White.copy(alpha = 0.09f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(23.dp)),
+                    contentAlignment = Alignment.Center
+                ) { SonaraBrandmark(size = 65.dp) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("ABOUT THE APP", color = Color(0xFF7CE7DC), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.7.sp)
+                    Text("MN Sonara", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Your sound. Your space.", color = Color(0xFFD5C8F4), fontSize = 11.sp)
+                    Surface(color = Color.White.copy(alpha = 0.11f), shape = RoundedCornerShape(20.dp)) {
+                        Text("WINDOWS DESKTOP  •  v${DesktopBuildInfo.version}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
                 }
             }
         }
 
-        SettingsCard("Playback and mixer", "Tune the sound to match your headphones and taste.") {
-            Text("Output volume · " + (state.volume * 100).toInt() + "%", color = Muted, fontSize = 11.sp)
-            Slider(value = state.volume, onValueChange = model::setVolume)
-            Spacer(Modifier.height(4.dp))
-            Text("Equalizer preset", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DesktopEqPreset.entries.forEach { preset ->
-                    Button(
-                        onClick = { model.setAudioEffects(preset = preset) },
-                        shape = RoundedCornerShape(11.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 11.dp, vertical = 7.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = if (state.equalizerPreset == preset) Accent else PanelRaised, contentColor = MainText)
-                    ) { Text(preset.label, fontSize = 10.sp) }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val twoColumns = maxWidth >= 620.dp
+            if (twoColumns) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                        AboutDeveloperCard()
+                        AboutAppDetailsCard()
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                        AboutSupportCard(onOpen = { linkError = if (openAboutExternalUrl(SonaraAboutInfo.whatsappUrl)) null else "Couldn't open WhatsApp. Please try again or save the number manually." })
+                        AboutWebsiteCard(onOpen = { linkError = if (openAboutExternalUrl(SonaraAboutInfo.websiteUrl)) null else "Couldn't open your browser. Visit mnzonex.vercel.app manually." })
+                    }
                 }
-            }
-            Spacer(Modifier.height(7.dp))
-            Text("Bass boost · " + (state.bassBoost * 100).toInt() + "%", color = Muted, fontSize = 10.sp)
-            Slider(value = state.bassBoost, onValueChange = { model.setAudioEffects(bassBoost = it) })
-            Text("Volume lift · " + (state.volumeLift * 100).toInt() + "%", color = Muted, fontSize = 10.sp)
-            Slider(value = state.volumeLift, onValueChange = { model.setAudioEffects(volumeLift = it) })
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Spatializer", color = MainText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text("VLC spatial audio filter for newly started tracks.", color = Muted, fontSize = 10.sp)
-                }
-                Button(onClick = { model.setAudioEffects(spatializer = !state.spatializerEnabled) }, shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = if (state.spatializerEnabled) Color(0xFF236657) else PanelRaised)) {
-                    Text(if (state.spatializerEnabled) "On" else "Off", fontSize = 10.sp)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    AboutDeveloperCard()
+                    AboutSupportCard(onOpen = { linkError = if (openAboutExternalUrl(SonaraAboutInfo.whatsappUrl)) null else "Couldn't open WhatsApp. Please try again or save the number manually." })
+                    AboutAppDetailsCard()
+                    AboutWebsiteCard(onOpen = { linkError = if (openAboutExternalUrl(SonaraAboutInfo.websiteUrl)) null else "Couldn't open your browser. Visit mnzonex.vercel.app manually." })
                 }
             }
         }
 
-        SettingsCard("About MN Sonara", "Desktop edition | " + DesktopBuildInfo.version) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SonaraBrandmark(size = 46.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("MN Sonara", color = MainText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("Developed by MN ZONEX Dev.", color = AccentBright, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                }
+        if (linkError != null) {
+            Surface(color = Color(0xFF492B39), shape = RoundedCornerShape(13.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66FF9CBA))) {
+                Text(linkError.orEmpty(), color = Color(0xFFFFD8E2), fontSize = 10.sp, modifier = Modifier.padding(12.dp))
             }
-            Spacer(Modifier.height(8.dp))
-            Text("Music discovery and streaming use an unofficial YouTube Music integration. Sonara is not affiliated with or endorsed by YouTube.", color = Muted, fontSize = 10.sp, lineHeight = 16.sp)
+        }
+
+        SettingsCard("Music source & attribution", "A note about music discovery and playback.") {
+            Text(
+                "MN Sonara uses an unofficial YouTube Music integration for music discovery and streaming. It is an independent project and is not affiliated with, endorsed by, or sponsored by YouTube or Google. Availability of music and streams depends on the source service.",
+                color = Muted, fontSize = 10.sp, lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            Text("Developed by MN ZONEX Dev.", color = AccentBright, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text("Thank you for listening with MN Sonara.", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 3.dp))
+    }
+}
+
+@Composable
+private fun AboutDeveloperCard() {
+    SettingsCard("Developer", "The person behind MN Sonara.") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(50.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF8B5CF6), Color(0xFFEC4899)))), contentAlignment = Alignment.Center) {
+                Text("MN", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(SonaraAboutInfo.realName, color = MainText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(SonaraAboutInfo.developerName, color = AccentBright, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        Text("Independent software developer creating music and desktop experiences under the MN ZONEX Dev brand.", color = Muted, fontSize = 10.sp, lineHeight = 16.sp)
+    }
+}
+
+@Composable
+private fun AboutSupportCard(onOpen: () -> Unit) {
+    SettingsCard("Support & contact", "Need help with MN Sonara? Get in touch.") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Surface(color = Color(0xFF174F43), shape = RoundedCornerShape(12.dp)) {
+                Text("WA", color = Color(0xFF9AF0C8), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("WhatsApp support", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(SonaraAboutInfo.supportNumber, color = Muted, fontSize = 11.sp)
+            }
+        }
+        Button(
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF28A875), contentColor = Color(0xFF09251C)),
+            shape = RoundedCornerShape(13.dp)
+        ) {
+            Text("Chat on WhatsApp", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            SonaraGlyph("chevron_right", Color(0xFF09251C), 17.dp)
         }
     }
 }
+
+@Composable
+private fun AboutAppDetailsCard() {
+    SettingsCard("App information", "Build and platform details.") {
+        AboutDetailRow("Application", "MN Sonara")
+        AboutDetailRow("Edition", "Windows desktop")
+        AboutDetailRow("Version", DesktopBuildInfo.version)
+        AboutDetailRow("Developer", SonaraAboutInfo.developerName)
+    }
+}
+
+@Composable
+private fun AboutDetailRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = Muted, fontSize = 10.sp)
+        Spacer(Modifier.width(10.dp))
+        Text(value, color = MainText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun AboutWebsiteCard(onOpen: () -> Unit) {
+    SettingsCard("Official developer website", "More projects, updates and information.") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            SonaraGlyph("related", AccentBright, 21.dp)
+            Text("mnzonex.vercel.app", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Button(
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = AccentBright, contentColor = Color(0xFF1B0A36)),
+            shape = RoundedCornerShape(13.dp)
+        ) {
+            Text("Visit website", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            SonaraGlyph("chevron_right", Color(0xFF1B0A36), 17.dp)
+        }
+    }
+}
+
+@Composable
+private fun SettingsContent(state: DesktopUiState, model: DesktopAppModel, scrollState: ScrollState) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(scrollState).padding(end = 7.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        SettingsCard("Your listening", "Time spent playing music on this PC.") { ListeningStats(model) }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 850.dp) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        MusicLibrarySettingsCard(state, model)
+                        DownloadsSettingsCard()
+                        SoundSettingsCard(model)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        MiniPlayerSettingsCard()
+                        UpdateSettingsCard(state, model)
+                        AboutSettingsCard()
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    MusicLibrarySettingsCard(state, model)
+                    DownloadsSettingsCard()
+                    MiniPlayerSettingsCard()
+                    UpdateSettingsCard(state, model)
+                    SoundSettingsCard(model)
+                    AboutSettingsCard()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicLibrarySettingsCard(state: DesktopUiState, model: DesktopAppModel) {
+    SettingsCard("Music library", "Folders Sonara scans for local music files.") {
+        if (state.musicFolders.isEmpty()) Text("No music folders have been added yet.", color = Muted, fontSize = 11.sp)
+        state.musicFolders.forEach { folder ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                SonaraGlyph("library", Cyan, 18.dp)
+                Text(folder, color = MainText, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = { model.removeMusicFolder(folder) }, modifier = Modifier.size(30.dp)) {
+                    SonaraGlyph("close", Muted, 15.dp)
+                }
+            }
+        }
+        Button(
+            onClick = model::addMusicFolder,
+            colors = ButtonDefaults.buttonColors(containerColor = AccentBright, contentColor = Color.White),
+            shape = RoundedCornerShape(13.dp)
+        ) {
+            SonaraGlyph("plus", Color(0xFF1B0A36), 16.dp)
+            Spacer(Modifier.width(7.dp))
+            Text("Add music folder", color = Color(0xFF1B0A36), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun DownloadsSettingsCard() {
+    SettingsCard("Downloads", "Downloaded audio is saved on this PC.") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SonaraGlyph("download", AccentBright, 19.dp)
+            Text(System.getProperty("user.home") + "\\Music\\MN Sonara\\Downloads", color = Muted, fontSize = 11.sp, maxLines = 2)
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerSettingsCard() {
+    SettingsCard("Mini player", "Show a small floating player when you close the window.") {
+        var on by remember { mutableStateOf(MiniPref.enabled) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (on) "Enabled" else "Disabled", color = Muted, fontSize = 11.sp)
+            androidx.compose.material3.Switch(on, { on = it; MiniPref.enabled = it })
+        }
+    }
+}
+
+@Composable
+private fun UpdateSettingsCard(state: DesktopUiState, model: DesktopAppModel) {
+    SettingsCard("App updates", "Connected to the official MN ZONEX Dev GitHub releases.") {
+        Text(
+            state.updateStatusMessage ?: "Check GitHub for the latest Windows version.",
+            color = if (state.updateStatusMessage?.contains("latest", ignoreCase = true) == true) Cyan else Muted,
+            fontSize = 11.sp,
+            lineHeight = 17.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = { model.checkForUpdates(force = true) },
+            modifier = Modifier.fillMaxWidth().height(46.dp),
+            enabled = !state.updateChecking && !state.updateDownloading,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFB794FF),
+                contentColor = Color(0xFF170D2D),
+                disabledContainerColor = Color(0xFF55466F),
+                disabledContentColor = Color.White.copy(alpha = 0.72f)
+            ),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.34f)),
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            if (state.updateChecking) CircularProgressIndicator(Modifier.size(16.dp), color = Color(0xFF170D2D), strokeWidth = 2.dp)
+            else SonaraGlyph("check", Color(0xFF170D2D), 17.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(if (state.updateChecking) "Checking…" else "Check for updates", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF170D2D), maxLines = 1)
+        }
+        when {
+            state.updateDownloading -> {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = AccentBright)
+                    Text("Downloading and verifying…", color = Muted, fontSize = 10.sp)
+                }
+            }
+            state.downloadedInstaller != null -> Button(
+                onClick = model::installUpdate,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF236657), contentColor = Color.White)
+            ) { Text("Install update", fontSize = 11.sp) }
+            state.availableUpdate != null -> Button(
+                onClick = model::downloadUpdate,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White)
+            ) { Text("Download ${state.availableUpdate.version}", fontSize = 11.sp) }
+        }
+    }
+}
+
+@Composable
+private fun SoundSettingsCard(model: DesktopAppModel) {
+    SettingsCard("Sound", "Master output is limited to 200%.") { VolumeControl(model) }
+}
+
+@Composable
+private fun AboutSettingsCard() {
+    SettingsCard("About MN Sonara", "Desktop edition | " + DesktopBuildInfo.version) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SonaraBrandmark(size = 46.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("MN Sonara", color = MainText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Developed by MN ZONEX Dev.", color = AccentBright, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Music discovery and streaming use an unofficial YouTube Music integration. Sonara is not affiliated with or endorsed by YouTube.", color = Muted, fontSize = 10.sp, lineHeight = 16.sp)
+    }
+}
+
+@Composable
+private fun ListeningStats(model: DesktopAppModel) {
+    var period by remember { mutableStateOf("Today") }
+    var open by remember { mutableStateOf(false) }
+    val seconds by androidx.compose.runtime.produceState(0L, period) {
+        while (true) {
+            val now = java.time.LocalDate.now()
+            val month = java.time.YearMonth.from(now)
+            value = model.listened { day ->
+                when (period) {
+                    "Today" -> day == now
+                    "This month" -> java.time.YearMonth.from(day) == month
+                    "Last month" -> java.time.YearMonth.from(day) == month.minusMonths(1)
+                    "This year" -> day.year == now.year
+                    else -> true
+                }
+            }
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
+    Box {
+        TextButton(onClick = { open = true }) { Text("$period") }
+        DropdownMenu(open, { open = false }) {
+            listOf("Today", "This month", "Last month", "This year", "Lifetime").forEach { name ->
+                DropdownMenuItem({ Text(name) }, { period = name; open = false })
+            }
+        }
+    }
+    Text("${seconds / 3600} h ${seconds / 60 % 60} min", color = MainText, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+}
+
 @Composable
 private fun SettingsCard(title: String, subtitle: String, content: @Composable () -> Unit) {
     Surface(
         Modifier.fillMaxWidth(),
-        color = Color(0xC916122B),
-        shape = RoundedCornerShape(21.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderTone.copy(alpha = 0.82f))
+        color = Color(0xE01C1640),
+        shape = RoundedCornerShape(24.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0x88B794FF), Color(0x225EEAD4))))
     ) {
-        Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0x22B794FF), Color.Transparent))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, color = MainText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(subtitle, color = Muted, fontSize = 10.sp)
             Spacer(Modifier.height(9.dp))
@@ -850,10 +1516,12 @@ private fun SettingsCard(title: String, subtitle: String, content: @Composable (
 }
 @Composable
 private fun TrackRow(
+    model: DesktopAppModel,
     track: Track,
     isCurrent: Boolean,
     isFavorite: Boolean,
     isDownloading: Boolean,
+    isDownloaded: Boolean = false,
     onPlay: () -> Unit,
     onFavorite: () -> Unit,
     onDownload: () -> Unit,
@@ -861,6 +1529,7 @@ private fun TrackRow(
     onAddToPlaylist: (String) -> Unit = {}
 ) {
     var playlistMenuExpanded by remember(track.id) { mutableStateOf(false) }
+    var confirmDelete by remember(track.id) { mutableStateOf<Track?>(null) }
     Surface(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).clickable(onClick = onPlay),
         color = if (isCurrent) Color(0x7A39266D) else Color(0xA813112A),
@@ -868,33 +1537,38 @@ private fun TrackRow(
         border = androidx.compose.foundation.BorderStroke(1.dp, if (isCurrent) AccentBright.copy(alpha = 0.38f) else BorderTone.copy(alpha = 0.75f))
     ) {
         Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Artwork(track.artworkUri, 48.dp, 11.dp)
+            Artwork(track.artworkUri, 48.dp, 11.dp, track.title)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(track.title, color = if (isCurrent) AccentBright else MainText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist + (track.album?.let { " · " + it } ?: ""), color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Surface(
-                color = if (track.isLocal) Color(0x2234D399) else Color(0x228B5CF6),
-                shape = RoundedCornerShape(50),
-                border = androidx.compose.foundation.BorderStroke(1.dp, if (track.isLocal) Color(0x5548D9A5) else Color(0x558B5CF6))
-            ) {
-                Text(if (track.isLocal) "ON DEVICE" else "YOUTUBE MUSIC", color = if (track.isLocal) Cyan else AccentBright, fontSize = 8.sp, letterSpacing = 0.45.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                Text(track.artist + (track.album?.let { " • " + it } ?: ""), color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(formatTime(track.durationMs ?: 0L), color = Muted, fontSize = 10.sp, modifier = Modifier.width(40.dp))
             IconButton(onClick = onFavorite, modifier = Modifier.size(32.dp)) {
                 SonaraGlyph("heart", if (isFavorite) Pink else Muted, 18.dp, filled = isFavorite)
             }
             Box {
-                IconButton(onClick = { playlistMenuExpanded = true }, modifier = Modifier.size(32.dp)) { SonaraGlyph("plus", AccentBright, 18.dp) }
+                IconButton(onClick = { playlistMenuExpanded = true }, modifier = Modifier.size(32.dp)) { SonaraGlyph("more", AccentBright, 18.dp) }
                 DropdownMenu(expanded = playlistMenuExpanded, onDismissRequest = { playlistMenuExpanded = false }) {
-                    if (playlists.isEmpty()) DropdownMenuItem(text = { Text("Create a playlist first") }, onClick = { playlistMenuExpanded = false }, enabled = false)
-                    else playlists.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { onAddToPlaylist(name); playlistMenuExpanded = false }) }
+                    val ui = model.state.value
+                    fun item(label: String, action: () -> Unit) = @Composable {
+                        DropdownMenuItem(text = { Text(label) }, onClick = { playlistMenuExpanded = false; action() })
+                    }
+                    if (playlists.isEmpty()) DropdownMenuItem(text = { Text("Create a playlist first") }, onClick = {}, enabled = false)
+                    playlists.forEach { name ->
+                        if (track.id in ui.playlists[name].orEmpty()) item("Remove from $name") { model.removeFromPlaylist(track, name) }()
+                        else item("Add to $name") { onAddToPlaylist(name) }()
+                    }
+                    val file = if (track.isLocal) track else ui.downloadedCopy(track)
+                    if (file != null) item("Delete song") { confirmDelete = file }()
                 }
-            }
-            if (!track.isLocal) {
-                IconButton(onClick = onDownload, enabled = !isDownloading, modifier = Modifier.size(32.dp)) {
-                    if (isDownloading) CircularProgressIndicator(Modifier.size(16.dp), color = AccentBright, strokeWidth = 2.dp)
-                    else SonaraGlyph("download", AccentBright, 18.dp)
+                confirmDelete?.let { file ->
+                    AlertDialog(
+                        onDismissRequest = { confirmDelete = null },
+                        title = { Text("Delete song?") },
+                        text = { Text("${file.title} will be moved to the Recycle Bin.") },
+                        confirmButton = { TextButton(onClick = { confirmDelete = null; model.deleteSong(file) }) { Text("Delete") } },
+                        dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } }
+                    )
                 }
             }
         }
@@ -906,239 +1580,50 @@ private fun NowPlayingPanel(
     model: DesktopAppModel,
     modifier: Modifier = Modifier,
     scrollState: ScrollState,
-    listState: LazyListState
+    listState: LazyListState,
+    onOpenAdvancedMixer: () -> Unit
 ) {
-    val panelScrollScope = rememberCoroutineScope()
-    var selectedPanel by rememberSaveable { mutableStateOf(DesktopPlayerPanel.UP_NEXT) }
-    val current = state.currentTrack
-    Surface(
-        modifier,
-        color = Color(0xD9131027),
-        shape = RoundedCornerShape(27.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderTone.copy(alpha = 0.9f))
-    ) {
-        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                SonaraBrandmark(size = 25.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text("NOW PLAYING", color = AccentBright, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                    Text("Your music, in full flow.", color = Muted, fontSize = 9.sp)
-                IconButton(
-                    onClick = {
-                        panelScrollScope.launch {
-                            if (selectedPanel == DesktopPlayerPanel.UP_NEXT) {
-                                if (listState.layoutInfo.totalItemsCount > 0) listState.animateScrollToItem(0)
-                            } else scrollState.animateScrollTo(0)
-                        }
-                    },
-                    modifier = Modifier.size(28.dp)
-                ) { Text("↑", color = Muted, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                IconButton(
-                    onClick = {
-                        panelScrollScope.launch {
-                            if (selectedPanel == DesktopPlayerPanel.UP_NEXT) {
-                                val last = listState.layoutInfo.totalItemsCount - 1
-                                if (last >= 0) listState.animateScrollToItem(last)
-                            } else scrollState.animateScrollTo(scrollState.maxValue)
-                        }
-                    },
-                    modifier = Modifier.size(28.dp)
-                ) { Text("↓", color = Muted, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+    var mixerOpen by rememberSaveable { mutableStateOf(false) }
+    Surface(modifier, color = Color(0xD9131027), shape = RoundedCornerShape(27.dp)) {
+        Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (mixerOpen) "SOUND MIXER" else "NOW PLAYING",
+                    color = AccentBright,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.35.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                if (mixerOpen) {
+                    TextButton(onClick = onOpenAdvancedMixer) {
+                        Text("Advanced mixer", color = AccentBright, fontSize = 10.sp)
+                    }
                 }
-                if (current != null) {
-                    IconButton(onClick = { model.toggleFavorite(current) }, modifier = Modifier.size(34.dp)) {
-                        SonaraGlyph("heart", if (state.favoriteTracks.any { it.id == current.id }) Pink else Muted, 19.dp, filled = state.favoriteTracks.any { it.id == current.id })
-                    }
-                    if (!current.isLocal) {
-                        IconButton(onClick = { model.download(current) }, enabled = state.downloadingTrackId != current.id, modifier = Modifier.size(34.dp)) {
-                            if (state.downloadingTrackId == current.id) CircularProgressIndicator(Modifier.size(17.dp), color = AccentBright, strokeWidth = 2.dp)
-                            else SonaraGlyph("download", AccentBright, 19.dp)
-                        }
-                    }
+                TextButton(onClick = { mixerOpen = !mixerOpen }) {
+                    SonaraGlyph(if (mixerOpen) "music" else "sound", AccentBright, 15.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (mixerOpen) "Player" else "Mixer", color = AccentBright, fontSize = 10.sp)
                 }
             }
-
-            if (current == null) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    EmptyState("Nothing playing yet", "Choose a track from Home, Search or your Library.")
-                }
-            } else {
-                Box(Modifier.fillMaxWidth().weight(0.72f), contentAlignment = Alignment.Center) {
-                    Artwork(current.artworkUri, 218.dp, 23.dp)
-                }
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(current.title, color = MainText, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(current.artist, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-
-                Slider(
-                    value = if (state.durationMs > 0L) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f,
-                    onValueChange = model::seek,
-                    enabled = state.durationMs > 0L,
-                    colors = androidx.compose.material3.SliderDefaults.colors(
-                        thumbColor = AccentBright,
-                        activeTrackColor = Accent,
-                        inactiveTrackColor = Color(0xFF34304D)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (mixerOpen) {
+                    BasicMixerControls(
+                        state = state,
+                        model = model,
+                        onOpenAdvancedMixer = onOpenAdvancedMixer,
+                        modifier = Modifier.fillMaxSize()
                     )
-                )
-                Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatTime(state.positionMs), color = Muted, fontSize = 9.sp)
-                    Text(formatTime(state.durationMs), color = Muted, fontSize = 9.sp)
-                }
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    IconButton(onClick = model::toggleShuffle, modifier = Modifier.size(34.dp)) {
-                        SonaraGlyph("shuffle", if (state.shuffleEnabled) AccentBright else Muted, 18.dp)
-                    }
-                    IconButton(onClick = model::previous, modifier = Modifier.size(38.dp)) {
-                        SonaraGlyph("previous", MainText, 22.dp)
-                    }
-                    Box(
-                        Modifier.size(56.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, Fuchsia)))
-                            .clickable { model.togglePlayback() },
-                        contentAlignment = Alignment.Center
-                    ) { SonaraGlyph(if (state.isPlaying) "pause" else "play", Color.White, 25.dp) }
-                    IconButton(
-                        onClick = model::next,
-                        enabled = state.queueIndex < state.queue.lastIndex || state.repeatMode == 2 || state.shuffleEnabled,
-                        modifier = Modifier.size(38.dp)
-                    ) { SonaraGlyph("next", MainText, 22.dp) }
-                    IconButton(onClick = model::cycleRepeatMode, modifier = Modifier.size(34.dp)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            SonaraGlyph("repeat", if (state.repeatMode == 0) Muted else AccentBright, 20.dp)
-                            if (state.repeatMode == 1) Text("1", color = AccentBright, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomEnd))
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = BorderTone.copy(alpha = 0.8f))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DesktopPlayerPanel.entries.forEach { panel ->
-                        Row(
-                            Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
-                                .then(if (selectedPanel == panel) Modifier.background(Color(0x553C2D72)) else Modifier.background(Color.White.copy(alpha = 0.025f)))
-                                .border(1.dp, if (selectedPanel == panel) Accent.copy(alpha = 0.35f) else Color.Transparent, RoundedCornerShape(13.dp))
-                                .clickable { selectedPanel = panel }
-                                .padding(horizontal = 5.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            SonaraGlyph(panel.glyph, if (selectedPanel == panel) AccentBright else Muted, 16.dp)
-                            Spacer(Modifier.width(5.dp))
-                            Text(panel.label, color = if (selectedPanel == panel) MainText else Muted, fontSize = 9.sp, fontWeight = if (selectedPanel == panel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
-                        }
-                    }
-                }
-
-                Box(Modifier.fillMaxWidth().weight(0.76f)) {
-                    when (selectedPanel) {
-                        DesktopPlayerPanel.UP_NEXT -> {
-                            Column(Modifier.fillMaxSize()) {
-                                Text("Playing next", color = MainText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text(state.queue.size.toString() + " tracks in this queue", color = Muted, fontSize = 9.sp)
-                                Spacer(Modifier.height(7.dp))
-                                if (state.queue.isEmpty()) {
-                                    Text("Your queue is empty.", color = Muted, fontSize = 10.sp)
-                                } else {
-                                    LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        items(state.queue, key = { it.id }) { track ->
-                                            val isCurrent = track.id == current.id
-                                            Row(
-                                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                                    .background(if (isCurrent) Color(0x443F2B75) else Color.White.copy(alpha = 0.025f))
-                                                    .clickable { model.play(track, state.queue) }
-                                                    .padding(horizontal = 7.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Artwork(track.artworkUri, 36.dp, 8.dp)
-                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                                    Text(track.title, color = if (isCurrent) AccentBright else MainText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text(track.artist, color = Muted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                }
-                                                if (isCurrent) SonaraGlyph("sound", Cyan, 15.dp)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        DesktopPlayerPanel.LYRICS -> {
-                            Column(Modifier.fillMaxSize()) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Lyrics", color = MainText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    if (state.lyricsLoading) CircularProgressIndicator(Modifier.size(15.dp), color = AccentBright, strokeWidth = 2.dp)
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                when (val lyrics = state.lyrics) {
-                                    is Lyrics.Synced -> {
-                                        val active = Lrc.activeLine(lyrics.lines, state.positionMs)
-                                        Column(Modifier.fillMaxSize().verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            lyrics.lines.forEachIndexed { index, line ->
-                                                Text(line.text, color = if (index == active) MainText else Muted.copy(alpha = 0.62f), fontSize = if (index == active) 14.sp else 11.sp, lineHeight = if (index == active) 20.sp else 17.sp, fontWeight = if (index == active) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).then(if (index == active) Modifier.background(Color(0x333B2B70)) else Modifier).padding(horizontal = 8.dp, vertical = 5.dp))
-                                            }
-                                        }
-                                    }
-                                    is Lyrics.Plain -> Text(lyrics.text, color = MainText.copy(alpha = 0.88f), fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.fillMaxSize().verticalScroll(scrollState))
-                                    is Lyrics.None -> Text(if (state.lyricsLoading) "Finding lyrics for this track…" else "Lyrics will appear here when available.", color = Muted, fontSize = 10.sp, lineHeight = 16.sp)
-                                }
-                            }
-                        }
-                        DesktopPlayerPanel.MIXER -> {
-                            Column(Modifier.fillMaxSize().verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("Sound", color = MainText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Equalizer preset", color = Muted, fontSize = 10.sp)
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    DesktopEqPreset.entries.forEach { preset ->
-                                        Button(onClick = { model.setAudioEffects(preset = preset) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp), shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = if (state.equalizerPreset == preset) Accent else PanelRaised)) {
-                                            Text(preset.label, fontSize = 9.sp, color = MainText)
-                                        }
-                                    }
-                                }
-                                Text("Bass boost · " + (state.bassBoost * 100).toInt() + "%", color = Muted, fontSize = 10.sp)
-                                Slider(value = state.bassBoost, onValueChange = { model.setAudioEffects(bassBoost = it) })
-                                Text("Volume lift · " + (state.volumeLift * 100).toInt() + "%", color = Muted, fontSize = 10.sp)
-                                Slider(value = state.volumeLift, onValueChange = { model.setAudioEffects(volumeLift = it) })
-                                Text("Output volume · " + (state.volume * 100).toInt() + "%", color = Muted, fontSize = 10.sp)
-                                Slider(value = state.volume, onValueChange = model::setVolume)
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Spatializer", color = MainText, fontSize = 11.sp)
-                                    Button(onClick = { model.setAudioEffects(spatializer = !state.spatializerEnabled) }, shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = if (state.spatializerEnabled) Color(0xFF236657) else PanelRaised)) {
-                                        Text(if (state.spatializerEnabled) "On" else "Off", fontSize = 10.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                } else {
+                    MiniNowPlaying(state, model, Modifier.fillMaxSize())
                 }
             }
         }
     }
 }
 @Composable
-private fun PaneScrollControls(modifier: Modifier = Modifier, onUp: () -> Unit, onDown: () -> Unit) {
-    Surface(
-        modifier,
-        color = PanelRaised.copy(alpha = 0.96f),
-        shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Accent.copy(alpha = 0.28f)),
-        shadowElevation = 10.dp
-    ) {
-        Column(
-            Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(0.dp)
-        ) {
-            IconButton(onClick = onUp, modifier = Modifier.size(34.dp)) {
-                Text("↑", color = AccentBright, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            }
-            HorizontalDivider(color = BorderTone)
-            IconButton(onClick = onDown, modifier = Modifier.size(34.dp)) {
-                Text("↓", color = AccentBright, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
+private fun PaneScrollControls(modifier: Modifier = Modifier, onUp: () -> Unit, onDown: () -> Unit) = Unit
+
 @Composable
 private fun PlayerBar(state: DesktopUiState, model: DesktopAppModel) {
     Surface(
@@ -1152,17 +1637,18 @@ private fun PlayerBar(state: DesktopUiState, model: DesktopAppModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            Artwork(state.currentTrack?.artworkUri, 48.dp, 12.dp)
+            Artwork(state.currentTrack?.artworkUri, 48.dp, 12.dp, state.currentTrack?.title.orEmpty())
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(state.currentTrack?.title ?: "Your music is waiting", color = MainText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(state.currentTrack?.artist ?: "Choose a track to begin", color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
                 Modifier.size(43.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, Fuchsia)))
-                    .clickable(enabled = state.currentTrack != null || state.libraryTracks.isNotEmpty() || state.searchResults.isNotEmpty()) { model.togglePlayback() },
+                    .clickable(enabled = !state.isPlaybackLoading && (state.currentTrack != null || state.libraryTracks.isNotEmpty() || state.searchResults.isNotEmpty())) { model.togglePlayback() },
                 contentAlignment = Alignment.Center
             ) {
-                SonaraGlyph(if (state.isPlaying) "pause" else "play", Color.White, 20.dp)
+                if (state.isPlaybackLoading) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.2.dp)
+                else SonaraGlyph(if (state.isPlaying) "pause" else "play", Color.White, 20.dp)
             }
         }
     }
@@ -1178,27 +1664,19 @@ private fun PlayerControl(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Artwork(url: String?, size: Dp, radius: Dp) {
-    var image by remember(url) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(url) {
-        image = if (url.isNullOrBlank()) null else withContext(Dispatchers.IO) {
-            runCatching {
-                val connection = URI(url).toURL().openConnection().apply {
-                    connectTimeout = 6500
-                    readTimeout = 6500
-                }
-                connection.getInputStream().use { ImageIO.read(it)?.toComposeImageBitmap() }
-            }.getOrNull()
-        }
-    }
+internal fun Artwork(url: String?, size: Dp, radius: Dp, seed: String = "", highRes: Boolean = false) {
+    // The small cover shows at once and is swapped for the sharp one when it arrives.
+    val preview = rememberArtwork(url)
+    val sharp = if (highRes) rememberArtwork(url, true) else null
+    val image = sharp ?: preview
     Box(
         Modifier.size(size).clip(RoundedCornerShape(radius))
             .background(Brush.linearGradient(listOf(Color(0xFF34265E), Color(0xFF233D57), Color(0xFF24334A))))
             .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(radius)),
         contentAlignment = Alignment.Center
     ) {
-        if (image != null) Image(image!!, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else SonaraBrandmark(size = (size.value * 0.40f).dp)
+        if (image != null) Image(image!!, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+        else DefaultCover(url ?: seed, Modifier.fillMaxSize())
     }
 }
 @Composable

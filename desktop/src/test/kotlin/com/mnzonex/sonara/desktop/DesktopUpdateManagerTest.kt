@@ -19,7 +19,16 @@ class DesktopUpdateManagerTest {
             """{"draft":false,"prerelease":false,"tag_name":"v0.1.8","assets":[]}""",
             "0.2.0"
         )
-        assertEquals(DesktopUpdateResult.Current, result)
+        assertEquals(DesktopUpdateResult.Current("0.1.8"), result)
+    }
+
+    @Test
+    fun newerDesktopVersionStaysCurrentWhenGitHubReleaseIsOlder() {
+        val result = DesktopUpdateManager.parseLatestRelease(
+            """{"draft":false,"prerelease":false,"tag_name":"v0.2.0","assets":[]}""",
+            "0.3.1"
+        )
+        assertEquals(DesktopUpdateResult.Current("0.2.0"), result)
     }
 
     @Test
@@ -80,4 +89,37 @@ class DesktopUpdateManagerTest {
           ]
         }
     """.trimIndent()
+    @Test
+    fun failedHttpResponseDoesNotOverwriteLastSuccessfulCheckTimestamp() = kotlinx.coroutines.runBlocking {
+        val preferences = java.util.prefs.Preferences.userRoot().node("com/mnzonex/sonara/desktop/updates")
+        val legacyValue = preferences.get("lastCheckEpochMs", null)
+        val successfulValue = preferences.getLong("lastSuccessfulCheckEpochMs", Long.MIN_VALUE)
+        try {
+            preferences.putLong("lastCheckEpochMs", System.currentTimeMillis())
+            preferences.putLong("lastSuccessfulCheckEpochMs", 1L)
+            val client = okhttp3.OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    okhttp3.Response.Builder()
+                        .request(chain.request())
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(503)
+                        .message("Service Unavailable")
+                        .build()
+                }
+                .build()
+            val result = DesktopUpdateManager(
+                java.nio.file.Files.createTempDirectory("sonara-update-test"),
+                "0.3.7",
+                client
+            ).check(force = false)
+
+            assertTrue(result is DesktopUpdateResult.Failed)
+            assertEquals(1L, preferences.getLong("lastSuccessfulCheckEpochMs", 0L))
+        } finally {
+            if (legacyValue == null) preferences.remove("lastCheckEpochMs")
+            else preferences.put("lastCheckEpochMs", legacyValue)
+            if (successfulValue == Long.MIN_VALUE) preferences.remove("lastSuccessfulCheckEpochMs")
+            else preferences.putLong("lastSuccessfulCheckEpochMs", successfulValue)
+        }
+    }
 }

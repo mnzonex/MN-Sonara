@@ -1,8 +1,12 @@
 package com.mnzonex.sonara.desktop
 
+import java.awt.Color
+import java.awt.Font
+import java.awt.Graphics2D
 import java.awt.Image
 import java.awt.MenuItem
 import java.awt.PopupMenu
+import java.awt.RenderingHints
 import java.awt.SystemTray
 import java.awt.TrayIcon
 import java.awt.event.ActionListener
@@ -23,7 +27,7 @@ internal class DesktopSystemTray(
         if (trayIcon != null) return true
         if (!SystemTray.isSupported()) return false
 
-        val image = loadTrayImage() ?: return false
+        val image = loadTrayImage()
         val menu = PopupMenu()
         fun item(label: String, action: () -> Unit) {
             menu.add(MenuItem(label).apply {
@@ -44,7 +48,11 @@ internal class DesktopSystemTray(
 
         val icon = TrayIcon(image, "MN Sonara", menu).apply {
             isImageAutoSize = true
-            addActionListener { onOpen() }
+            addMouseListener(object : java.awt.event.MouseAdapter() {
+                override fun mouseClicked(e: java.awt.event.MouseEvent) {
+                    if (e.button == java.awt.event.MouseEvent.BUTTON1) onOpen()
+                }
+            })
         }
         return runCatching {
             SystemTray.getSystemTray().add(icon)
@@ -61,10 +69,24 @@ internal class DesktopSystemTray(
         trayIcon = null
     }
 
-    private fun loadTrayImage(): Image? {
-        val source = DesktopSystemTray::class.java.getResourceAsStream("/branding/sonara_brandmark.png")
-            ?: return null
-        val image: BufferedImage = source.use { ImageIO.read(it) } ?: return null
-        return image.getScaledInstance(32, 32, Image.SCALE_SMOOTH)
+    private fun loadTrayImage(): Image {
+        val source = DesktopSystemTray::class.java.getResourceAsStream("/branding/sonara.png")
+        val loaded = source?.use { runCatching { ImageIO.read(it) }.getOrNull() }
+        if (loaded != null) return loaded.getScaledInstance(32, 32, Image.SCALE_SMOOTH)
+
+        // Never make closing the main window depend on an optional PNG resource.
+        val fallback = BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB)
+        val graphics: Graphics2D = fallback.createGraphics()
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            graphics.color = Color(139, 92, 246)
+            graphics.fillRoundRect(1, 1, 30, 30, 10, 10)
+            graphics.color = Color(255, 255, 255)
+            graphics.font = Font("SansSerif", Font.BOLD, 20)
+            graphics.drawString("S", 8, 24)
+        } finally {
+            graphics.dispose()
+        }
+        return fallback
     }
 }

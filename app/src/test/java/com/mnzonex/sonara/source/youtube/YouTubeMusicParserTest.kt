@@ -26,6 +26,20 @@ class YouTubeMusicParserTest {
     }
 
     @Test
+    fun readsContinuationTokensFromBothYouTubeResponseShapes() {
+        val direct = Json.parseToJsonElement(
+            """{"continuations":[{"nextContinuationData":{"continuation":"next-page-token"}}]}"""
+        )
+        assertEquals("next-page-token", Parse.continuationToken(direct))
+
+        val appended = Json.parseToJsonElement(
+            """{"contents":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"appended-token"}}}}]}"""
+        )
+        assertEquals("appended-token", Parse.continuationToken(appended))
+        assertNull(Parse.continuationToken(Json.parseToJsonElement("{}")))
+    }
+
+    @Test
     fun missingRendererReturnsNoItemInsteadOfCrashing() {
         assertNull(Parse.responsiveItem(Json.parseToJsonElement("{}")))
         assertNull(Parse.twoRowItem(Json.parseToJsonElement("""{"contents":[]}""")))

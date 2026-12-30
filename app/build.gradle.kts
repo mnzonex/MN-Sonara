@@ -23,8 +23,8 @@ android {
         applicationId = "com.mnzonex.sonara"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.2.1"
+        versionCode = 18
+        versionName = "0.3.15"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

@@ -6,16 +6,16 @@
 </p>
 
 <p align="center">
-  <strong>Platforms:</strong> Android · Windows 10/11 x64<br/>
+  <strong>Platforms:</strong> Android Â· Windows 10/11 x64<br/>
   <strong>Android package:</strong> `com.mnzonex.sonara`<br/>
-  <strong>Combined release target:</strong> 0.2.1 (Android version code 13)
+  <strong>Combined release target:</strong> 0.3.15 (Android version code 18)
 </p>
 
 ---
 
 <p align="center">
-  <a href="https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk"><strong>Download latest Android APK</strong></a> ·
-  <a href="https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe"><strong>Download latest Windows installer (.exe)</strong></a> ·
+  <a href="https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk"><strong>Download latest Android APK</strong></a> Â·
+  <a href="https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe"><strong>Download latest Windows installer (.exe)</strong></a> Â·
   <a href="https://github.com/mnzonex/MN-Sonara/releases/latest">Release notes</a>
 </p>
 
@@ -100,16 +100,16 @@ The Android app is local-first for device-library data. Favourites, playlists, p
 
 ### Package boundaries
 
-- `core/database` — Room entities, DAOs, schema migrations and persisted library data.
-- `core/player` — Media3 service/session, playback controllers and stream-aware data sources.
-- `data/scanner` — MediaStore scanner and content observation.
-- `data/repository` — local-library and playback-facing repository implementations.
-- `domain` — app-facing models and repository contracts.
-- `feature` — Compose screens, navigation, ViewModels and user interactions.
-- `source/api` — source-provider contracts.
-- `source/youtube` — YouTube Music catalogue client, stream resolver, models and adapter.
-- `feature/player/lyrics` — lyrics providers, parsers, language filtering and cache integration.
-- `feature/update` — stable GitHub release parsing, APK download validation and Android installer hand-off.
+- `core/database` â€” Room entities, DAOs, schema migrations and persisted library data.
+- `core/player` â€” Media3 service/session, playback controllers and stream-aware data sources.
+- `data/scanner` â€” MediaStore scanner and content observation.
+- `data/repository` â€” local-library and playback-facing repository implementations.
+- `domain` â€” app-facing models and repository contracts.
+- `feature` â€” Compose screens, navigation, ViewModels and user interactions.
+- `source/api` â€” source-provider contracts.
+- `source/youtube` â€” YouTube Music catalogue client, stream resolver, models and adapter.
+- `feature/player/lyrics` â€” lyrics providers, parsers, language filtering and cache integration.
+- `feature/update` â€” stable GitHub release parsing, APK download validation and Android installer hand-off.
 
 ## Build from source
 
@@ -177,14 +177,16 @@ The Windows desktop app is built in the same repository with Compose Multiplatfo
 
 The Windows desktop app currently includes a Windows-oriented library/search layout, local music-folder scanning, YouTube Music discovery/search, online playback, the existing offline-download path, favourites, playlists, recent-play history, a playback queue, lyrics and desktop audio controls. Some Android-only integrations do not map directly to Windows; Android notifications/MediaSession, MediaStore/Room, and the Android-specific audio effects are not claimed as desktop features.
 
+The Windows desktop release target is 0.3.15. The built-in updater checks GitHub on app startup, downloads and verifies new installers automatically, retries temporary network failures with bounded backoff, and starts the quiet Windows installer after the app exits. Manual update check/download/install controls remain available in Settings.
+
 ### Windows build
 
 - CI workflow: [Windows Desktop CI](.github/workflows/desktop-windows.yml). The combined public release is produced by [MN Sonara Combined Release](.github/workflows/android-release.yml).
 - Target: Windows 10 and Windows 11, x64 installer (MN-Sonara-Windows-x64.exe). 32-bit Windows, Windows 7/8 and Windows ARM64 are not supported targets.
 - Build toolchain: JDK 21 and WiX Toolset 3. The installer is configured for per-user installation and does not require administrator privileges for the normal install path.
 - The workflow verifies the official VLC 3.0.24 Windows x64 archive SHA-256 and bundles a selected audio-only runtime subset (audio codecs, HTTP(S)/local access, equalizer, spatializer and Windows audio output). Unused GUI, video, subtitle, visualisation and server/casting plugins are omitted. Required upstream VLC notices and applicable licence texts are included. A separate VLC installation is not required.
-- The desktop updater checks the same public GitHub Releases feed, requires the exact MN-Sonara-Windows-x64.exe asset and a GitHub SHA-256 digest, verifies the downloaded executable, and opens the installer only after the user selects Install.
-- Stable direct downloads: [Android APK](https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk) · [Windows x64 installer](https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe). The links are separate even though both files belong to the same release.
+- The desktop updater checks the public GitHub Releases API on startup, accepts only the exact MN-Sonara-Windows-x64.exe release asset, validates its size, MZ header and SHA-256 digest, and downloads it automatically. It retries failed checks/downloads with a 15-second to 2-minute backoff and schedules a quiet installer launch after the app exits; Settings retains manual controls. Only successful stable-release checks update the 24-hour cache; failed HTTP/network responses do not, and legacy failure-cache timestamps are ignored.
+- Stable direct downloads: [Android APK](https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk) Â· [Windows x64 installer](https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe). The links are separate even though both files belong to the same release.
 - Each combined stable release carries both `MN-Sonara-Android.apk` and `MN-Sonara-Windows-x64.exe` under one aligned version tag. Android and Windows update managers select only their own named asset from the shared release.
 
 The Windows desktop app also exposes the Windows VLC equalizer presets (Original, Warm, Vocal, Bass, Bright), Bass Boost, Volume Lift and the optional VLC spatializer filter. Mixer choices are saved locally. See [the Windows desktop notes](docs/WINDOWS-DESKTOP.md) for the build/runtime and updater details.
@@ -204,19 +206,19 @@ The Windows installer is attached to the combined GitHub Release as a direct `.e
 
 ### Code and assets used
 
-- **Hidara for Android — NiMAA (FlinnZee):** selected YouTube Music InnerTube client, JSON traversal, catalogue parsing/models and stream-resolver source were adapted and modified for Sonara. The LRC parser and lyrics-provider adapters were also adapted. The specific source snapshots, file mapping and modification notes are recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [the source-provenance audit](docs/source-integration/HIDARA-SONARA-PARITY.md).
-- **NewPipe Extractor — TeamNewPipe:** used as a library dependency for stream extraction; it is not copied wholesale into Sonara.
+- **Hidara for Android â€” NiMAA (FlinnZee):** selected YouTube Music InnerTube client, JSON traversal, catalogue parsing/models and stream-resolver source were adapted and modified for Sonara. The LRC parser and lyrics-provider adapters were also adapted. The specific source snapshots, file mapping and modification notes are recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [the source-provenance audit](docs/source-integration/HIDARA-SONARA-PARITY.md).
+- **NewPipe Extractor â€” TeamNewPipe:** used as a library dependency for stream extraction; it is not copied wholesale into Sonara.
 - **Phosphor Icons:** selected icon paths are used as Android vector drawables under the MIT license. See the notices for the exact resource location and attribution.
 
 ### Design and feature research (no code copied)
 
 The following open-source projects were reviewed for feature ideas or UX/architecture patterns. They are not Sonara dependencies, and no source code from them is claimed as copied:
 
-- [Auxio](https://github.com/OxygenCobalt/Auxio) — local music library, tags and Media3 architecture.
-- [InnerTune](https://github.com/z-huang/InnerTune) — YouTube Music catalogue and player feature research.
-- [RiMusic](https://github.com/OpenSoftware-World/RiMusic) — lyrics, library and listening-feature research.
-- [Kasette](https://f-droid.org/en/packages/com.kasette.app/) — minimal local-first library and navigation ideas.
-- [Music App](https://github.com/dariomatias-dev/music_app) — queue, sleep timer and playback UX research.
+- [Auxio](https://github.com/OxygenCobalt/Auxio) â€” local music library, tags and Media3 architecture.
+- [InnerTune](https://github.com/z-huang/InnerTune) â€” YouTube Music catalogue and player feature research.
+- [RiMusic](https://github.com/OpenSoftware-World/RiMusic) â€” lyrics, library and listening-feature research.
+- [Kasette](https://f-droid.org/en/packages/com.kasette.app/) â€” minimal local-first library and navigation ideas.
+- [Music App](https://github.com/dariomatias-dev/music_app) â€” queue, sleep timer and playback UX research.
 
 Names and logos belong to their respective authors. Listing a project as a research reference is not a claim of endorsement or affiliation.
 
@@ -226,8 +228,8 @@ The combined MN Sonara application source is distributed under the **GNU General
 
 GPL-3.0 is retained because Sonara contains modified Hidara-derived GPL-3.0 source and uses the GPL-3.0 NewPipe Extractor dependency. MIT is a permissive license and cannot be used to remove the upstream GPL obligations from code derived from those components. Keep upstream notices, the source-provenance records and applicable third-party license notices when redistributing.
 
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [docs/integrations/THIRD-PARTY.md](docs/integrations/THIRD-PARTY.md) for component-level details. This documentation is not legal advice.
+The root [LICENSE](LICENSE) is the complete, unchanged GNU GPL v3 text; [COPYRIGHT](COPYRIGHT) records MN ZONEX Dev ownership and project notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [docs/integrations/THIRD-PARTY.md](docs/integrations/THIRD-PARTY.md) for component-level details. This documentation is not legal advice.
 
 ---
 
-**MN Sonara** · Built by **MN ZONEX Dev** · Sri Lanka
+**MN Sonara** Â· Built by **MN ZONEX Dev** Â· Sri Lanka

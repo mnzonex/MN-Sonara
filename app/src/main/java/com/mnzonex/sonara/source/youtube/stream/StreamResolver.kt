@@ -12,8 +12,11 @@ import java.net.NoRouteToHostException
 import java.net.SocketException
 import java.net.UnknownHostException
 import java.net.URLDecoder
+import java.io.InterruptedIOException
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -197,11 +200,36 @@ class StreamResolver(
     /** Whether the phone's connection goes through a VPN, for the message. */
     private val onVpn: () -> Boolean = { false },
 ) {
+    private class CachedStream(
+        val stream: ResolvedStream,
+        val quality: StreamQuality,
+        @Volatile var playedAt: Long = 0L,
+    )
+
     private val cacheLock = Any()
     // Audio URLs expire; bound the process cache so long listening sessions stay predictable.
-    private val cache = LinkedHashMap<String, ResolvedStream>(MAX_CACHED_STREAMS + 1, 0.75f, true)
+    private val cache = LinkedHashMap<String, CachedStream>(MAX_CACHED_STREAMS + 1, 0.75f, true)
     private val failedRoutes = ConcurrentHashMap<String, MutableSet<Route>>()
+    private val inFlight = ConcurrentHashMap<String, FutureTask<ResolvedStream>>()
+    // Removed/private/region-locked tracks are stable failures for a short period; keep this bounded too.
+    private val unavailable = ConcurrentHashMap<String, Pair<Long, StreamUnavailableException>>()
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Deterministic seams for expiry and resolver behavior tests. */
+    @Volatile internal var clock: () -> Long = System::currentTimeMillis
+    internal var unavailableContent: (Throwable) -> Boolean = { it is ContentNotAvailableException }
+    internal var visitorLoader: () -> String? = {
+        val request = Request.Builder()
+            .url("https://www.youtube.com/sw.js_data")
+            .header("User-Agent", NewPipeDownloader.USER_AGENT)
+            .build()
+        client.newCall(request).execute().use { response ->
+            VISITOR.find(response.body?.string().orEmpty())?.groupValues?.get(1)
+        }
+    }
+    internal var playerCodeWarmer: (String) -> Unit = { videoId ->
+        YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId)
+    }
 
     /** Test seams for route and byte-probe failure cases. */
     internal var newPipeRoute: ((String, StreamQuality) -> ResolvedStream?)? = null
@@ -225,26 +253,51 @@ class StreamResolver(
         allFailedAt = 0
         winner = null
         visitor = null
+        visitorAt = 0L
         failedRoutes.clear()
+        unavailable.clear()
+    }
+
+    /**
+     * Prime YouTube's lightweight visitor id without blocking app startup or the first screen.
+     * Call from a background dispatcher. Player JavaScript is fetched only on an unmetered link.
+     */
+    fun warmUp(unmetered: Boolean) {
+        runCatching { visitor() }
+        if (unmetered) runCatching { playerCodeWarmer(WARM_VIDEO) }
     }
 
     init {
         initNewPipe(client)
     }
 
-    fun cached(videoId: String): ResolvedStream? = synchronized(cacheLock) {
-        val stream = cache[videoId] ?: return@synchronized null
-        if (stream.expiresAt - System.currentTimeMillis() > MARGIN_MS) {
-            stream
-        } else {
-            synchronized(cacheLock) { cache.remove(videoId) }
+    fun cached(videoId: String): ResolvedStream? = cached(videoId, quality())
+
+    /** A quality change invalidates old URLs unless this song is already playing. */
+    fun cached(videoId: String, requestedQuality: StreamQuality): ResolvedStream? = synchronized(cacheLock) {
+        val held = cache[videoId] ?: return@synchronized null
+        val now = clock()
+        if (held.stream.expiresAt - now <= MARGIN_MS) {
+            cache.remove(videoId)
             null
+        } else if (held.quality != requestedQuality &&
+            (held.playedAt == 0L || now - held.playedAt > PIN_MS)
+        ) {
+            cache.remove(videoId)
+            null
+        } else {
+            held.stream
         }
     }
 
-    private fun rememberResolved(videoId: String, stream: ResolvedStream) {
+    /** Mark the stream currently consumed by the player so quality changes cannot splice files. */
+    fun playing(videoId: String) {
+        synchronized(cacheLock) { cache[videoId]?.playedAt = clock() }
+    }
+
+    private fun rememberResolved(videoId: String, stream: ResolvedStream, resolvedQuality: StreamQuality) {
         synchronized(cacheLock) {
-            cache[videoId] = stream
+            cache[videoId] = CachedStream(stream, resolvedQuality)
             while (cache.size > MAX_CACHED_STREAMS) {
                 val iterator = cache.entries.iterator()
                 if (!iterator.hasNext()) break
@@ -254,9 +307,25 @@ class StreamResolver(
         }
     }
 
+    private fun rememberUnavailable(videoId: String, error: StreamUnavailableException) {
+        unavailable[videoId] = clock() to error
+        while (unavailable.size > MAX_UNAVAILABLE_ENTRIES) {
+            val oldest = unavailable.entries.minByOrNull { it.value.first } ?: break
+            unavailable.remove(oldest.key, oldest.value)
+        }
+    }
+
+    private fun rememberFailedRoute(videoId: String, route: Route) {
+        failedRoutes.computeIfAbsent(videoId) { ConcurrentHashMap.newKeySet<Route>() }.add(route)
+        if (failedRoutes.size > MAX_FAILED_ROUTE_ENTRIES) {
+            failedRoutes.keys.firstOrNull { it != videoId }?.let(failedRoutes::remove)
+        }
+    }
+
     fun forget(videoId: String) {
         synchronized(cacheLock) { cache.remove(videoId) }
         failedRoutes.remove(videoId)
+        unavailable.remove(videoId)
     }
 
     /** Invalidate one expired/rejected player client and continue through the remaining routes. */
@@ -265,15 +334,40 @@ class StreamResolver(
         val routeName = failedVia.substringBefore('+').trim()
         val route = Route.entries.firstOrNull { it.name.equals(routeName, ignoreCase = true) }
             ?: return
-        failedRoutes.computeIfAbsent(videoId) { ConcurrentHashMap.newKeySet<Route>() }.add(route)
+        rememberFailedRoute(videoId, route)
     }
 
-    /** Blocking; call off the main thread (ExoPlayer's loader threads are fine). */
+    /**
+     * Concurrent playback/read-ahead requests for the same song and quality share one extraction.
+     * The task is removed after completion so later calls can refresh an expired URL.
+     */
     fun resolveBlocking(videoId: String): ResolvedStream {
-        cached(videoId)?.let { return it }
-        val resolved = extract(videoId, quality())
-        rememberResolved(videoId, resolved)
-        return resolved
+        val requestedQuality = quality()
+        cached(videoId, requestedQuality)?.let { return it }
+
+        val requestKey = "$videoId\u0000${requestedQuality.name}"
+        val candidate = FutureTask {
+            extract(videoId, requestedQuality).also { rememberResolved(videoId, it, requestedQuality) }
+        }
+        val running = inFlight.putIfAbsent(requestKey, candidate)
+        if (running == null) {
+            try {
+                candidate.run()
+                return await(candidate)
+            } finally {
+                inFlight.remove(requestKey, candidate)
+            }
+        }
+        return await(running)
+    }
+
+    private fun await(task: FutureTask<ResolvedStream>): ResolvedStream = try {
+        task.get()
+    } catch (error: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw InterruptedIOException("interrupted while resolving a YouTube stream").also { it.initCause(error) }
+    } catch (error: ExecutionException) {
+        throw error.cause ?: error
     }
 
     /** A fresh URL at the download quality; not cached, downloads ask once. */
@@ -304,12 +398,17 @@ class StreamResolver(
     }
 
     private fun extract(videoId: String, quality: StreamQuality): ResolvedStream {
+        unavailable[videoId]?.let { (failedAt, error) ->
+            val age = clock() - failedAt
+            if (age in 0L until UNPLAYABLE_MS) throw error
+            unavailable.remove(videoId)
+        }
         val signedIn = auth() != null
         if (System.currentTimeMillis() - allFailedAt < FAIL_FAST_MS) throw BotCheckException(signedIn, onVpn())
         var botCheck = false
         var last: Exception? = null
         // After a full miss, once more with a brand-new visitor id: YouTube often lets a fresh one through
-        val excluded = failedRoutes[videoId].orEmpty()
+        val excluded = failedRoutes[videoId]?.toSet().orEmpty()
         val second = listOf(Route.VisionOs, Route.AndroidVr, Route.IosProducer, Route.Android)
             .filterNot { it in excluded }
         val tries = routes().filterNot { it in excluded }.map { it to false } +
@@ -344,6 +443,11 @@ class StreamResolver(
                     )
                 }
                 val bot = isBotCheck(e)
+                if (route == Route.NewPipe && !bot && unavailableContent(e)) {
+                    val verdict = StreamUnavailableException("This song isn't available on YouTube: ${e.message}", e)
+                    rememberUnavailable(videoId, verdict)
+                    throw verdict
+                }
                 botCheck = botCheck || bot
                 // Keep trying alternate clients. NewPipe can reject one route while another
                 // InnerTube client still has a usable stream for the same video ID.
@@ -439,10 +543,7 @@ class StreamResolver(
     private fun visitor(fresh: Boolean = false): String? {
         val now = System.currentTimeMillis()
         visitor?.takeIf { !fresh && now - visitorAt < VISITOR_TTL_MS }?.let { return it }
-        val id = runCatching {
-            val request = Request.Builder().url("https://www.youtube.com/sw.js_data").header("User-Agent", NewPipeDownloader.USER_AGENT).build()
-            client.newCall(request).execute().use { r -> VISITOR.find(r.body?.string().orEmpty())?.groupValues?.get(1) }
-        }.getOrNull()
+        val id = runCatching { visitorLoader() }.getOrNull()
         if (id != null) {
             visitor = id
             visitorAt = now
@@ -597,10 +698,15 @@ class StreamResolver(
     }
     companion object {
         private const val MAX_CACHED_STREAMS = 128
+        private const val MAX_FAILED_ROUTE_ENTRIES = 256
+        private const val MAX_UNAVAILABLE_ENTRIES = 256
         private const val MARGIN_MS = 10 * 60_000L
+        private const val PIN_MS = 15 * 60_000L
         private const val STICKY_MS = 30 * 60_000L
         private const val FAIL_FAST_MS = 5 * 60_000L
         private const val VISITOR_TTL_MS = 6 * 3600_000L
+        private const val UNPLAYABLE_MS = 10 * 60_000L
+        private const val WARM_VIDEO = "jNQXAC9IVRw"
         private const val DEEP_PROBE = 1_100_000L
         private val CLEN = Regex("""[?&]clen=(\d+)""")
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
