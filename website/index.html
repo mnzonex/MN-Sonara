@@ -933,7 +933,6 @@
       html.js .showcase-row:hover .showcase-media img.is-loaded {
         transform: translateY(14px) scale(1.05);
       }
-      .update-section { margin-top: 42px; }
     }
     @media (prefers-reduced-motion: reduce) {
       html.js body { animation: none !important; }
@@ -947,61 +946,13 @@
       }
     }
   </style>
-    .update-section { margin-top: clamp(44px, 5vw, 62px); }
 
-    /* Larger screenshots, centred both vertically and horizontally in each preview card. */
-    .showcase-row { min-height: 370px; }
-    .showcase-media {
-      min-height: 320px;
-      display: grid !important;
-      place-items: center !important;
-    }
-    .showcase-media img {
-      width: min(100%, 420px) !important;
-      height: 300px !important;
-      max-height: 310px !important;
-      position: static !important;
-      top: auto !important;
-      margin: auto !important;
-      object-fit: contain !important;
-      object-position: center center !important;
-    }
-
-    /* A gentle lift and scale on the hero screenshot when hovered with a mouse. */
-    .screen-frame {
-      transition: transform .42s cubic-bezier(.2,.8,.2,1), filter .42s ease;
-      transform-origin: center;
-    }
-    @media (min-width: 901px) and (hover: hover) and (pointer: fine) {
-      .screen-frame:hover {
-        transform: translateX(10px) translateY(-5px) scale(1.055) !important;
-      }
-      .screen-frame:hover img {
-        filter: drop-shadow(0 28px 48px rgba(0,0,0,.32));
-      }
-    }
-
-    @media (max-width: 900px) {
-      .showcase-row { min-height: 330px; }
-      .showcase-media { min-height: 285px; }
-      .showcase-media img {
-        width: min(100%, 360px) !important;
-        height: 265px !important;
-        max-height: 275px !important;
-      }
-    }
+  <style>
+    /* Keep the automatic-update card visually separate from the app previews. */
+    #experience { padding-bottom: clamp(42px, 5vw, 56px); }
+    .update-section { margin: 0 auto; }
     @media (max-width: 700px) {
-      .showcase-row { min-height: 0; }
-      .showcase-media { min-height: 245px !important; }
-      .showcase-media img {
-        width: min(100%, 330px) !important;
-        height: 230px !important;
-        max-height: 240px !important;
-      }
-      .update-section { margin-top: 42px; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .screen-frame { transition: none !important; }
+      #experience { padding-bottom: 34px; }
     }
   </style>
 
@@ -1143,7 +1094,8 @@
             </div>
           </article>
         </div>
-
+      </div>
+    </section>
 
     <section class="wrap update-section" aria-label="Automatic updates">
       <div class="update-band">
