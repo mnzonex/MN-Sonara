@@ -1096,7 +1096,6 @@
       function closeDownloadDialog() {
         if (countdownTimer) window.clearInterval(countdownTimer);
         countdownTimer = null;
-        closeTimer = null;
         if (modal) modal.hidden = true;
         document.body.classList.remove("download-modal-open");
       }
@@ -1120,7 +1119,6 @@
         }
 
         if (countdownTimer) window.clearInterval(countdownTimer);
-        if (closeTimer) window.clearTimeout(closeTimer);
 
         var platformName = platform === "android" ? "Android APK" : "Windows installer";
         var remaining = 3;
