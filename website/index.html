@@ -792,6 +792,39 @@
       .reveal-item { opacity: 1; transform: none; }
     }
   </style>
+
+  <style>
+    /* Keep app screenshots centred, without a separate tinted image well. */
+    .showcase-media {
+      display: grid !important;
+      place-items: center !important;
+      padding: 0 !important;
+      background: transparent !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+    }
+    .showcase-media img {
+      display: block !important;
+      width: 100% !important;
+      height: 245px !important;
+      max-height: 275px !important;
+      margin: auto !important;
+      object-fit: contain !important;
+      object-position: center center !important;
+      mix-blend-mode: lighten !important;
+      -webkit-mask-image: none !important;
+      mask-image: none !important;
+      filter: drop-shadow(0 14px 24px rgba(0,0,0,.22)) !important;
+    }
+    @media (max-width: 900px) {
+      .showcase-media img { height: 220px !important; max-height: 230px !important; }
+    }
+    @media (max-width: 700px) {
+      .showcase-media { min-height: 190px !important; }
+      .showcase-media img { height: 190px !important; max-height: 210px !important; }
+    }
+  </style>
+
 </head>
 <body>
   
