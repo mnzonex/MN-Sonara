@@ -137,8 +137,10 @@ a{color:inherit}button{font:inherit}
 
 /* About page developer name: restore comfortable spacing between name parts. */
 .page-hero .about-name-heading {
+  font-size: clamp(1.15rem, 5.4vw, 3.25rem);
   letter-spacing: -.025em;
   word-spacing: .08em;
+  white-space: nowrap;
 }
 .page-hero .about-name-heading .name-initials {
   letter-spacing: .015em;
