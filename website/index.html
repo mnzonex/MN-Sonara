@@ -954,6 +954,33 @@
     @media (max-width: 700px) {
       #experience { padding-bottom: 34px; }
     }
+
+    /* Slightly raise and enlarge only the third library preview image. */
+    .showcase-list > .showcase-row:last-child .showcase-media img {
+      top: 8px !important;
+    }
+    html.js .showcase-list > .showcase-row:last-child .showcase-media img.is-loaded {
+      transform: translateY(8px) scale(1.10);
+    }
+    html.js .showcase-list > .showcase-row:last-child:hover .showcase-media img.is-loaded {
+      transform: translateY(8px) scale(1.12);
+    }
+    @media (max-width: 900px) {
+      html.js .showcase-list > .showcase-row:last-child .showcase-media img.is-loaded {
+        transform: translateY(7px) scale(1.075);
+      }
+    }
+    @media (max-width: 700px) {
+      .showcase-list > .showcase-row:last-child .showcase-media img {
+        top: 7px !important;
+      }
+      html.js .showcase-list > .showcase-row:last-child .showcase-media img.is-loaded {
+        transform: translateY(7px) scale(1.065);
+      }
+      html.js .showcase-list > .showcase-row:last-child:hover .showcase-media img.is-loaded {
+        transform: translateY(7px) scale(1.08);
+      }
+    }
   </style>
 
 </head>
