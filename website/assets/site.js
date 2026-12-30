@@ -25,6 +25,57 @@
     });
   }
 
+  var sectionNavLinks = menu ? Array.prototype.slice.call(menu.querySelectorAll("[data-nav-section]")) : [];
+  if (sectionNavLinks.length) {
+    function setActiveSection(sectionName) {
+      sectionNavLinks.forEach(function (link) {
+        if (link.getAttribute("data-nav-section") === sectionName) {
+          link.setAttribute("aria-current", "page");
+        } else {
+          link.removeAttribute("aria-current");
+        }
+      });
+    }
+
+    function updateActiveSection() {
+      var header = document.querySelector(".site-header");
+      var marker = (header ? header.getBoundingClientRect().height : 68) + 36;
+      var featureSection = document.getElementById("features");
+      var downloadSection = document.getElementById("downloads");
+      var platformsSection = document.getElementById("platforms");
+      var activeSection = "home";
+
+      if (featureSection && featureSection.getBoundingClientRect().top <= marker) {
+        activeSection = "features";
+      }
+      if (downloadSection && downloadSection.getBoundingClientRect().top <= marker) {
+        activeSection = "downloads";
+      }
+      if (platformsSection) {
+        var platformsRect = platformsSection.getBoundingClientRect();
+        if (platformsRect.top <= marker && platformsRect.bottom > marker) {
+          activeSection = "platforms";
+        }
+      }
+      setActiveSection(activeSection);
+    }
+
+    var activeSectionFrame = 0;
+    function scheduleActiveSectionUpdate() {
+      if (activeSectionFrame) return;
+      activeSectionFrame = window.requestAnimationFrame(function () {
+        activeSectionFrame = 0;
+        updateActiveSection();
+      });
+    }
+
+    window.addEventListener("scroll", scheduleActiveSectionUpdate, { passive: true });
+    window.addEventListener("resize", scheduleActiveSectionUpdate);
+    window.addEventListener("hashchange", scheduleActiveSectionUpdate);
+    window.addEventListener("load", scheduleActiveSectionUpdate);
+    scheduleActiveSectionUpdate();
+  }
+
   var revealNodes=document.querySelectorAll(".reveal-item,.content-panel,.about-card,.donate-box");
   if("IntersectionObserver" in window&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches){
     revealNodes.forEach(function(node){node.classList.add("reveal-item");});
