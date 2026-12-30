@@ -3,191 +3,477 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#100b1d">
-  <meta name="description" content="The MN Sonara website is temporarily under maintenance. Please check back soon.">
-  <title>MN Sonara — Under Maintenance</title>
+  <meta name="theme-color" content="#0c0b16">
+  <meta name="description" content="MN Sonara is a modern music player for Android and Windows. Enjoy your local music library, online discovery, lyrics and audio controls in one calm listening experience.">
+  <meta property="og:title" content="MN Sonara — Your music. Your space.">
+  <meta property="og:description" content="A calm, modern music player for Android and Windows by MN ZONEX Dev.">
+  <meta property="og:type" content="website">
+  <title>MN Sonara — Your music. Your space.</title>
   <link rel="icon" href="assets/logo.webp" type="image/webp">
   <style>
     :root {
       color-scheme: dark;
-      --bg: #100b1d;
-      --panel: rgba(29, 22, 49, .78);
-      --text: #f7f3ff;
-      --muted: #b8aecb;
+      --bg: #0c0b16;
+      --surface: #141222;
+      --surface-2: #1a172b;
+      --surface-3: #211c35;
+      --text: #f6f3ff;
+      --muted: #aaa3bd;
+      --soft: #827b98;
       --purple: #b99aff;
-      --cyan: #79eadb;
-      --line: rgba(255,255,255,.10);
+      --purple-2: #9470f4;
+      --cyan: #79e6d7;
+      --pink: #ee8bc4;
+      --line: rgba(255,255,255,.09);
+      --max: 1190px;
+      --radius: 24px;
     }
     * { box-sizing: border-box; }
-    html { min-height: 100%; background: var(--bg); }
+    html { scroll-behavior: smooth; scroll-padding-top: 92px; }
     body {
-      min-height: 100vh;
-      min-height: 100svh;
+      min-width: 320px;
       margin: 0;
-      padding: 28px;
-      display: grid;
-      place-items: center;
-      overflow-x: hidden;
       color: var(--text);
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       background:
-        radial-gradient(ellipse at 16% 18%, rgba(126, 83, 206, .26), transparent 38%),
-        radial-gradient(ellipse at 88% 82%, rgba(57, 183, 174, .15), transparent 34%),
+        radial-gradient(ellipse at 12% 2%, rgba(126,91,203,.16), transparent 35rem),
+        radial-gradient(ellipse at 93% 43%, rgba(66,181,167,.09), transparent 32rem),
         var(--bg);
+      font: 16px/1.65 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
-    .card {
-      width: min(100%, 720px);
-      padding: clamp(30px, 7vw, 64px);
-      text-align: center;
-      border: 1px solid var(--line);
-      border-radius: 30px;
-      background: var(--panel);
-      box-shadow: 0 28px 100px rgba(0,0,0,.34);
+    a { color: inherit; }
+    img { display: block; max-width: 100%; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    a:focus-visible { outline: 3px solid var(--cyan); outline-offset: 4px; }
+    .wrap { width: min(var(--max), calc(100% - 48px)); margin-inline: auto; }
+    .site-header {
+      position: sticky; top: 0; z-index: 20;
+      border-bottom: 1px solid rgba(255,255,255,.055);
+      background: rgba(12,11,22,.82);
+      -webkit-backdrop-filter: blur(18px);
       backdrop-filter: blur(18px);
     }
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      margin-bottom: 38px;
-      color: var(--text);
-      font-size: 1.12rem;
-      font-weight: 750;
-      letter-spacing: -.035em;
+    .nav {
+      min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 24px;
     }
-    .brand img {
-      width: 42px;
-      height: 42px;
-      object-fit: contain;
-      border-radius: 12px;
+    .brand { display: inline-flex; align-items: center; gap: 11px; text-decoration: none; font-weight: 760; letter-spacing: -.035em; }
+    .brand img { width: 38px; height: 38px; border-radius: 11px; object-fit: cover; }
+    .brand span { font-size: 1.1rem; }
+    .nav-links { display: flex; align-items: center; gap: 30px; }
+    .nav-links a { color: var(--muted); text-decoration: none; font-size: .91rem; font-weight: 560; transition: color .2s ease; }
+    .nav-links a:hover { color: var(--text); }
+    .nav-links .nav-download { color: var(--text); padding: 9px 17px; border: 1px solid rgba(185,154,255,.35); border-radius: 999px; background: rgba(185,154,255,.09); }
+    .hero { min-height: 680px; padding: 96px 0 85px; display: grid; grid-template-columns: .92fr 1.08fr; align-items: center; gap: 60px; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 9px;
+      color: #d7c7ff; background: rgba(185,154,255,.09);
+      border: 1px solid rgba(185,154,255,.19); border-radius: 999px;
+      padding: 7px 12px; font-size: .75rem; font-weight: 720; letter-spacing: .12em; text-transform: uppercase;
     }
-    .status {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      padding: 8px 13px;
-      border: 1px solid rgba(185,154,255,.25);
-      border-radius: 999px;
-      color: #d9caff;
-      background: rgba(185,154,255,.09);
-      font-size: .78rem;
-      font-weight: 650;
-      letter-spacing: .09em;
-      text-transform: uppercase;
+    .eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 15px rgba(121,230,215,.7); }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { max-width: 620px; margin: 24px 0 20px; font-size: clamp(3.4rem, 6.2vw, 5.7rem); line-height: .99; letter-spacing: -.075em; font-weight: 790; }
+    .gradient-text { color: transparent; background: linear-gradient(105deg, var(--purple) 8%, #d5baff 52%, var(--cyan) 100%); -webkit-background-clip: text; background-clip: text; }
+    .hero-copy { max-width: 520px; color: var(--muted); font-size: clamp(1rem,1.45vw,1.14rem); line-height: 1.8; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+    .button {
+      min-height: 52px; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      padding: 0 20px; border: 1px solid transparent; border-radius: 14px;
+      font: inherit; font-size: .94rem; font-weight: 730; text-decoration: none;
+      transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease, background .2s ease;
     }
-    .status::before {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--cyan);
-      box-shadow: 0 0 14px rgba(121,234,219,.8);
-      content: "";
+    .button:hover { transform: translateY(-3px); }
+    .button-primary { color: #171023; background: linear-gradient(110deg,#c4a6ff,#9be8dd); box-shadow: 0 10px 30px rgba(156,123,237,.18); }
+    .button-primary:hover { box-shadow: 0 14px 38px rgba(156,123,237,.28); }
+    .button-secondary { color: var(--text); border-color: var(--line); background: rgba(255,255,255,.035); }
+    .button-secondary:hover { border-color: rgba(185,154,255,.42); background: rgba(185,154,255,.07); }
+    .button svg { width: 19px; height: 19px; flex: 0 0 auto; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 15px 22px; margin-top: 24px; color: var(--soft); font-size: .84rem; }
+    .hero-meta span { display: inline-flex; align-items: center; gap: 7px; }
+    .hero-meta span::before { content: "•"; color: var(--cyan); font-size: 1.25rem; line-height: 0; }
+    .hero-visual { position: relative; min-width: 0; padding: 16px 0 30px 24px; }
+    .visual-glow { position: absolute; inset: 8% 1% 0 12%; border-radius: 50%; background: rgba(132,91,219,.19); filter: blur(75px); pointer-events: none; }
+    .screen-frame {
+      position: relative; overflow: hidden; padding: 9px; border: 1px solid rgba(255,255,255,.14); border-radius: 23px;
+      background: linear-gradient(145deg,rgba(255,255,255,.12),rgba(255,255,255,.025));
+      box-shadow: 0 34px 100px rgba(0,0,0,.48), 0 0 65px rgba(154,119,234,.12);
+      transform: perspective(1400px) rotateY(-5deg) rotateX(2deg);
     }
-    h1 {
-      margin: 25px 0 16px;
-      font-size: clamp(2.35rem, 7vw, 4.25rem);
-      line-height: 1.02;
-      letter-spacing: -.065em;
+    .screen-frame img { width: 100%; border-radius: 15px; }
+    .mini-float {
+      position: absolute; z-index: 2; left: -2px; bottom: 0; width: min(43%, 265px);
+      padding: 8px; border: 1px solid rgba(255,255,255,.19); border-radius: 19px;
+      background: rgba(28,24,45,.8); box-shadow: 0 20px 55px rgba(0,0,0,.42);
+      -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+      transform: rotate(-3deg);
     }
-    h1 span {
-      color: var(--purple);
+    .mini-float img { width: 100%; border-radius: 12px; }
+    .version-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 26px; color: var(--soft); font-size: .82rem; }
+    .version-pill { color: #d8c9ff; border: 1px solid rgba(185,154,255,.22); border-radius: 999px; padding: 4px 10px; background: rgba(185,154,255,.08); font-weight: 700; }
+    .text-link { color: #c9b6ff; text-decoration: none; }
+    .text-link:hover { text-decoration: underline; }
+    .section { padding: 92px 0; }
+    .section-heading { max-width: 650px; margin: 0 auto 42px; text-align: center; }
+    .section-kicker { margin-bottom: 10px; color: var(--cyan); font-size: .75rem; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; }
+    h2 { margin-bottom: 14px; font-size: clamp(2.15rem,4vw,3.3rem); line-height: 1.08; letter-spacing: -.06em; }
+    .section-heading p { margin-bottom: 0; color: var(--muted); line-height: 1.8; }
+    .feature-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+    .feature-card {
+      min-height: 210px; padding: 25px; border: 1px solid var(--line); border-radius: 20px;
+      background: linear-gradient(145deg,rgba(255,255,255,.045),rgba(255,255,255,.018));
+      transition: transform .22s ease, border-color .22s ease, background .22s ease;
     }
-    .message {
-      max-width: 500px;
-      margin: 0 auto;
-      color: var(--muted);
-      font-size: clamp(1rem, 2.5vw, 1.12rem);
-      line-height: 1.75;
+    .feature-card:hover { transform: translateY(-5px); border-color: rgba(185,154,255,.28); background: linear-gradient(145deg,rgba(185,154,255,.09),rgba(255,255,255,.02)); }
+    .feature-icon { width: 43px; height: 43px; display: grid; place-items: center; margin-bottom: 22px; color: var(--cyan); border: 1px solid rgba(121,230,215,.18); border-radius: 13px; background: rgba(121,230,215,.07); }
+    .feature-icon svg { width: 21px; height: 21px; }
+    .feature-card h3 { margin-bottom: 8px; font-size: 1.08rem; letter-spacing: -.025em; }
+    .feature-card p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.7; }
+    .showcase { display: grid; grid-template-columns: 1.05fr .95fr; gap: 18px; align-items: stretch; }
+    .shot {
+      overflow: hidden; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 23px;
+      background: linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.018));
     }
-    .divider {
-      width: 64px;
-      height: 3px;
-      margin: 34px auto 26px;
-      border-radius: 10px;
-      background: linear-gradient(90deg, var(--purple), var(--cyan));
+    .shot img { width: 100%; max-height: 410px; object-fit: contain; border-radius: 13px; }
+    .shot-caption { padding: 15px 5px 4px; }
+    .shot-caption h3 { margin: 0 0 4px; font-size: 1rem; }
+    .shot-caption p { margin: 0; color: var(--soft); font-size: .86rem; }
+    .shot-stack { display: grid; grid-template-rows: 1fr 1fr; gap: 18px; }
+    .shot-stack .shot { display: grid; grid-template-columns: 1fr .84fr; align-items: center; gap: 14px; }
+    .shot-stack .shot img { max-height: 200px; }
+    .platforms { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+    .platform-card { padding: 30px; border: 1px solid var(--line); border-radius: 23px; background: var(--surface); }
+    .platform-top { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+    .platform-symbol { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 15px; color: var(--purple); background: rgba(185,154,255,.1); }
+    .platform-symbol svg { width: 25px; height: 25px; }
+    .platform-top h3 { margin: 0; font-size: 1.24rem; }
+    .platform-top p { margin: 2px 0 0; color: var(--soft); font-size: .83rem; }
+    .platform-card ul { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; }
+    .platform-card li { display: flex; gap: 10px; color: var(--muted); font-size: .92rem; }
+    .platform-card li::before { content: "✓"; color: var(--cyan); font-weight: 800; }
+    .update-band {
+      display: grid; grid-template-columns: 1fr auto; gap: 25px; align-items: center;
+      padding: 30px 34px; border: 1px solid rgba(185,154,255,.2); border-radius: 23px;
+      background: radial-gradient(ellipse at 0 0,rgba(147,111,228,.17),transparent 60%),var(--surface);
     }
-    .small {
-      margin: 0;
-      color: #9186a8;
-      font-size: .9rem;
-      line-height: 1.7;
+    .update-band h3 { margin: 0 0 7px; font-size: 1.25rem; letter-spacing: -.03em; }
+    .update-band p { max-width: 700px; margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.75; }
+    .update-status { text-align: right; white-space: nowrap; }
+    .update-status strong { display: block; color: var(--cyan); font-size: 1.05rem; }
+    .update-status span { color: var(--soft); font-size: .78rem; }
+    .download-section { padding-top: 80px; }
+    .download-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+    .download-card { position: relative; overflow: hidden; padding: 31px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); }
+    .download-card::after { content: ""; position: absolute; width: 180px; height: 180px; right: -85px; top: -95px; border-radius: 50%; background: rgba(185,154,255,.11); filter: blur(4px); }
+    .download-card.windows::after { background: rgba(121,230,215,.1); }
+    .download-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+    .download-icon { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 16px; background: rgba(185,154,255,.1); color: var(--purple); }
+    .windows .download-icon { color: var(--cyan); background: rgba(121,230,215,.09); }
+    .download-icon svg { width: 27px; height: 27px; }
+    .download-head h3 { margin: 0; font-size: 1.25rem; }
+    .download-head p { margin: 2px 0 0; color: var(--soft); font-size: .83rem; }
+    .download-card > p { min-height: 54px; color: var(--muted); font-size: .92rem; line-height: 1.7; }
+    .download-card .button { width: 100%; margin-top: 9px; }
+    .download-note { margin: 22px 0 0; color: var(--soft); text-align: center; font-size: .82rem; }
+    .download-note a { color: #c9b6ff; text-decoration: none; }
+    .download-note a:hover { text-decoration: underline; }
+    .footer { margin-top: 70px; border-top: 1px solid var(--line); }
+    .footer-inner { min-height: 105px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; color: var(--soft); font-size: .83rem; }
+    .footer-brand { color: var(--text); font-weight: 730; }
+    .footer-inner p { margin: 0; }
+    .footer-inner a { color: #c9b6ff; text-decoration: none; }
+    .footer-inner a:hover { text-decoration: underline; }
+    @media (max-width: 900px) {
+      .hero { min-height: auto; padding: 75px 0 65px; grid-template-columns: 1fr; gap: 45px; }
+      .hero-copy { max-width: 660px; }
+      .hero-visual { width: min(100%,760px); margin-inline: auto; padding-left: 15px; }
+      .feature-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .shot-stack .shot { grid-template-columns: 1fr; }
+      .shot-stack .shot img { max-height: 170px; }
     }
-    .links {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 12px;
-      margin-top: 28px;
-    }
-    .links a {
-      display: inline-flex;
-      min-height: 46px;
-      align-items: center;
-      justify-content: center;
-      padding: 0 19px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      color: var(--text);
-      font-size: .92rem;
-      font-weight: 650;
-      text-decoration: none;
-      transition: transform .18s ease, border-color .18s ease, background .18s ease;
-    }
-    .links a.primary {
-      border-color: transparent;
-      color: #171027;
-      background: linear-gradient(110deg, var(--purple), #a9d8ef);
-    }
-    .links a:hover {
-      transform: translateY(-2px);
-      border-color: rgba(185,154,255,.55);
-    }
-    footer {
-      margin-top: 38px;
-      color: #827793;
-      font-size: .78rem;
-    }
-    footer strong { color: #b7a9d1; font-weight: 650; }
-    @media (max-width: 480px) {
-      body { padding: 16px; }
-      .card { border-radius: 23px; }
-      .brand { margin-bottom: 30px; }
-      .links { flex-direction: column; }
-      .links a { width: 100%; }
+    @media (max-width: 640px) {
+      .wrap { width: min(var(--max), calc(100% - 34px)); }
+      .nav { min-height: 68px; }
+      .brand img { width: 34px; height: 34px; }
+      .nav-links { gap: 15px; }
+      .nav-links a { font-size: .82rem; }
+      .nav-links a:nth-child(2) { display: none; }
+      .nav-links .nav-download { padding: 8px 12px; }
+      .hero { padding: 62px 0 55px; gap: 35px; }
+      h1 { font-size: clamp(3rem,13vw,4.3rem); }
+      .hero-actions { display: grid; grid-template-columns: 1fr; }
+      .hero-actions .button { width: 100%; }
+      .hero-meta { gap: 10px 15px; font-size: .77rem; }
+      .hero-visual { padding: 8px 0 23px 7px; }
+      .screen-frame { padding: 6px; border-radius: 16px; transform: none; }
+      .screen-frame img { border-radius: 11px; }
+      .mini-float { width: 44%; left: -5px; padding: 5px; border-radius: 13px; }
+      .mini-float img { border-radius: 9px; }
+      .section { padding: 66px 0; }
+      .section-heading { margin-bottom: 28px; }
+      .feature-grid, .platforms, .download-grid, .showcase { grid-template-columns: 1fr; }
+      .feature-card { min-height: 0; padding: 22px; }
+      .feature-icon { margin-bottom: 16px; }
+      .shot-stack { grid-template-rows: auto; }
+      .shot-stack .shot { grid-template-columns: .9fr 1fr; }
+      .shot-stack .shot img { max-height: 160px; }
+      .platform-card, .download-card { padding: 24px; }
+      .update-band { grid-template-columns: 1fr; padding: 25px; }
+      .update-status { text-align: left; }
+      .download-card > p { min-height: 0; }
+      .footer { margin-top: 40px; }
+      .footer-inner { padding: 25px 0; align-items: flex-start; flex-direction: column; gap: 8px; }
     }
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { transition: none !important; }
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
     }
   </style>
 </head>
 <body>
-  <main class="card">
-    <div class="brand">
-      <img src="assets/logo.webp" alt="MN Sonara logo">
-      <span>MN Sonara</span>
+  <header class="site-header">
+    <div class="wrap nav">
+      <a class="brand" href="#home" aria-label="MN Sonara home">
+        <img src="assets/logo.webp" alt="">
+        <span>MN Sonara</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#platforms">Platforms</a>
+        <a class="nav-download" href="#downloads">Download</a>
+      </nav>
     </div>
+  </header>
 
-    <div class="status">Website maintenance</div>
+  <main id="home">
+    <section class="wrap hero" aria-labelledby="hero-title">
+      <div class="hero-content">
+        <div class="eyebrow">A better way to listen</div>
+        <h1 id="hero-title">Your music.<br><span class="gradient-text">Your space.</span></h1>
+        <p class="hero-copy">A calm, modern music player for Android and Windows. Bring your local music library, online discovery and the controls you love into one place.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M5 17v3h14v-3"/></svg>
+            Download for Android
+          </a>
+          <a class="button button-secondary" href="https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+            Download for Windows
+          </a>
+        </div>
+        <div class="hero-meta">
+          <span>Android phones</span>
+          <span>Windows 10 / 11 x64</span>
+          <span>No account required</span>
+        </div>
+        <div class="version-line">
+          <span>Latest stable release</span>
+          <strong class="version-pill" data-version>v0.3.16</strong>
+          <a class="text-link" href="https://github.com/mnzonex/MN-Sonara/releases/latest">Release notes ↗</a>
+        </div>
+      </div>
 
-    <h1>We're tuning<br><span>things up.</span></h1>
+      <div class="hero-visual" aria-label="MN Sonara application preview">
+        <div class="visual-glow"></div>
+        <div class="screen-frame">
+          <img src="assets/home.webp" alt="MN Sonara music library and home screen" fetchpriority="high">
+        </div>
+        <div class="mini-float">
+          <img src="assets/pill.webp" alt="MN Sonara compact floating mini player">
+        </div>
+      </div>
+    </section>
 
-    <p class="message">
-      The MN Sonara website is currently undergoing maintenance
-      while we make some improvements. We're working on bringing
-      you a better experience.
-    </p>
+    <section class="section" id="features">
+      <div class="wrap">
+        <div class="section-heading">
+          <div class="section-kicker">Made for listening</div>
+          <h2>Everything in its place.</h2>
+          <p>Discover something new, keep your own collection close and make every listening session feel right.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5M8.5 10.8h4.6m-2.3-2.3v4.6"/></svg></div>
+            <h3>Discover & play</h3>
+            <p>Explore music, moods, albums, artists and playlists, then play online tracks alongside your local collection.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21z"/><path d="M4 5.5v13A2.5 2.5 0 0 1 6.5 16H20"/></svg></div>
+            <h3>Your music library</h3>
+            <p>Browse songs, albums, artists, folders and genres. Keep favourites, playlists and listening history together.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h5m-5 4h8"/></svg></div>
+            <h3>Lyrics that follow</h3>
+            <p>Find lyrics from multiple providers, follow timed lines and adjust synchronization when needed.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5m5 14V9m5 10V3m5 16v-7"/></svg></div>
+            <h3>Shape your sound</h3>
+            <p>Use available mixer presets, Bass Boost, Volume Lift and spatial audio processing to tune your sound.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18m0-18 5 5m-5-5L7 8"/><path d="M5 14v5h14v-5"/></svg></div>
+            <h3>Listen offline</h3>
+            <p>Play music already on your device and keep supported online tracks available with the in-app download feature.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5H5v14h14v-3"/><path d="M9 15 19 5m-7 0h7v7"/></svg></div>
+            <h3>Keep your place</h3>
+            <p>Manage your Up Next queue, return to recent tracks and keep your listening experience organized.</p>
+          </article>
+        </div>
+      </div>
+    </section>
 
-    <div class="divider"></div>
+    <section class="section" id="experience">
+      <div class="wrap">
+        <div class="section-heading">
+          <div class="section-kicker">A closer look</div>
+          <h2>Designed around the music.</h2>
+          <p>A focused interface, a full player and audio controls when you want to fine-tune the sound.</p>
+        </div>
+        <div class="showcase">
+          <article class="shot">
+            <img src="assets/player.webp" alt="MN Sonara full music player interface" loading="lazy">
+            <div class="shot-caption">
+              <h3>The full player</h3>
+              <p>Your current track, lyrics and playback controls in one view.</p>
+            </div>
+          </article>
+          <div class="shot-stack">
+            <article class="shot">
+              <img src="assets/mixer.webp" alt="MN Sonara audio mixer and equalizer" loading="lazy">
+              <div class="shot-caption">
+                <h3>Audio controls</h3>
+                <p>Choose a sound profile and adjust your listening experience.</p>
+              </div>
+            </article>
+            <article class="shot">
+              <img src="assets/home.webp" alt="MN Sonara desktop music library" loading="lazy">
+              <div class="shot-caption">
+                <h3>Your library</h3>
+                <p>Local music and discovery, together in one place.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
 
-    <p class="small">Thank you for your patience.<br>Please check back soon.</p>
+    <section class="section" id="platforms">
+      <div class="wrap">
+        <div class="section-heading">
+          <div class="section-kicker">Two ways to listen</div>
+          <h2>Made for your devices.</h2>
+          <p>The same music-first idea, with features designed for each platform.</p>
+        </div>
+        <div class="platforms">
+          <article class="platform-card">
+            <div class="platform-top">
+              <div class="platform-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg></div>
+              <div><h3>MN Sonara for Android</h3><p>For Android phones</p></div>
+            </div>
+            <ul>
+              <li>Background playback and media notifications</li>
+              <li>Lock-screen, Bluetooth and hardware media controls</li>
+              <li>Automatic local music scanning</li>
+              <li>Persistent library, favourites and playlists</li>
+              <li>Lyrics, audio controls and offline downloads</li>
+            </ul>
+          </article>
+          <article class="platform-card">
+            <div class="platform-top">
+              <div class="platform-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></div>
+              <div><h3>MN Sonara for Windows</h3><p>Windows 10 and 11 · 64-bit</p></div>
+            </div>
+            <ul>
+              <li>Scan music folders on your PC</li>
+              <li>Desktop music discovery and online playback</li>
+              <li>Playlists, favourites, history and queue</li>
+              <li>Lyrics and desktop audio mixer</li>
+              <li>Built-in updater and bundled audio runtime</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
 
-    <div class="links">
-      <a class="primary" href="https://github.com/mnzonex/MN-Sonara/releases/latest">View app releases</a>
-      <a href="https://github.com/mnzonex/MN-Sonara">GitHub repository</a>
-    </div>
+    <section class="wrap" aria-label="Automatic updates">
+      <div class="update-band">
+        <div>
+          <h3>Stay up to date, without the hassle.</h3>
+          <p>Sonara checks for stable releases automatically. Windows downloads and verifies its installer, then applies it quietly after the app closes. Android downloads the update and hands installation over to the Android system for your approval.</p>
+        </div>
+        <div class="update-status">
+          <strong data-version>v0.3.16</strong>
+          <span>Latest stable version</span>
+        </div>
+      </div>
+    </section>
 
-    <footer>Developed by <strong>MN ZONEX Dev</strong></footer>
+    <section class="section download-section" id="downloads">
+      <div class="wrap">
+        <div class="section-heading">
+          <div class="section-kicker">Get started</div>
+          <h2>Your next listening session starts here.</h2>
+          <p>Choose your device and download the latest stable version of MN Sonara.</p>
+        </div>
+        <div class="download-grid">
+          <article class="download-card">
+            <div class="download-head">
+              <div class="download-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg></div>
+              <div><h3>Android</h3><p>APK · Android phones</p></div>
+            </div>
+            <p>Install Sonara on your Android phone and take your music library with you.</p>
+            <a class="button button-primary" href="https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Android.apk">Download Android APK</a>
+          </article>
+          <article class="download-card windows">
+            <div class="download-head">
+              <div class="download-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></div>
+              <div><h3>Windows</h3><p>Installer · Windows 10 / 11 x64</p></div>
+            </div>
+            <p>Install the desktop player on your PC. The required audio runtime is included.</p>
+            <a class="button button-primary" href="https://github.com/mnzonex/MN-Sonara/releases/latest/download/MN-Sonara-Windows-x64.exe">Download Windows Installer</a>
+          </article>
+        </div>
+        <p class="download-note">Current release: <strong data-version>v0.3.16</strong> · <a href="https://github.com/mnzonex/MN-Sonara/releases/latest">View release notes</a></p>
+      </div>
+    </section>
   </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <p><span class="footer-brand">MN Sonara</span> · Your music. Your space.</p>
+      <p>Developed by <a href="https://github.com/mnzonex">MN ZONEX Dev</a>.</p>
+      <p>Online music availability may change. Sonara is not affiliated with or endorsed by YouTube.</p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var versionNodes = document.querySelectorAll("[data-version]");
+      var fallbackVersion = "v0.3.16";
+      versionNodes.forEach(function (node) { node.textContent = fallbackVersion; });
+      fetch("https://api.github.com/repos/mnzonex/MN-Sonara/releases/latest", {
+        headers: { "Accept": "application/vnd.github+json" },
+        cache: "no-store"
+      })
+        .then(function (response) {
+          if (!response.ok) throw new Error("Release information unavailable");
+          return response.json();
+        })
+        .then(function (release) {
+          if (!release || !release.tag_name) return;
+          versionNodes.forEach(function (node) {
+            node.textContent = release.tag_name;
+          });
+        })
+        .catch(function () {
+          versionNodes.forEach(function (node) {
+            node.textContent = fallbackVersion;
+          });
+        });
+    }());
+  </script>
 </body>
 </html>
