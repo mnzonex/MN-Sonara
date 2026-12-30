@@ -961,19 +961,19 @@
       #experience { padding-bottom: 34px; }
     }
 
-    /* Fine-tune only the third library preview: slightly larger and higher. */
+    /* Enlarge only the third library preview until its visible size matches the first. */
     .showcase-list > .showcase-row:last-child .showcase-media img {
       top: 4px !important;
     }
     html.js .showcase-list > .showcase-row:last-child .showcase-media img.is-loaded {
-      transform: translateY(4px) scale(1.14);
+      transform: translateY(4px) scale(1.22);
     }
     html.js .showcase-list > .showcase-row:last-child:hover .showcase-media img.is-loaded {
-      transform: translateY(4px) scale(1.16);
+      transform: translateY(4px) scale(1.24);
     }
     @media (max-width: 900px) {
       html.js .showcase-list > .showcase-row:last-child .showcase-media img.is-loaded {
-        transform: translateY(4px) scale(1.10);
+        transform: translateY(4px) scale(1.16);
       }
     }
     @media (max-width: 700px) {
@@ -981,10 +981,10 @@
         top: 4px !important;
       }
       html.js .showcase-list > .showcase-row:last-child .showcase-media img.is-loaded {
-        transform: translateY(4px) scale(1.08);
+        transform: translateY(4px) scale(1.12);
       }
       html.js .showcase-list > .showcase-row:last-child:hover .showcase-media img.is-loaded {
-        transform: translateY(4px) scale(1.09);
+        transform: translateY(4px) scale(1.13);
       }
     }
   </style>
