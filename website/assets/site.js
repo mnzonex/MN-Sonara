@@ -133,17 +133,19 @@
     });
   }
 
-  /* MN Sonara browser blocker notice and download-link guard. */
+  /* MN Sonara blocker detection: cosmetic bait + same-origin resource probe. */
   (function initSonaraBlockerNotice() {
     var bypassKey = "mnSonaraBlockerNoticeBypass";
     var probes = [];
     var overlay = null;
+    var detectionPromise = null;
+    var lastDetectionAt = 0;
+    var lastDetectionValue = false;
 
     function isBypassed() {
       try { return window.sessionStorage.getItem(bypassKey) === "1"; }
       catch (error) { return false; }
     }
-
     function setBypassed(value) {
       try {
         if (value) window.sessionStorage.setItem(bypassKey, "1");
@@ -153,43 +155,81 @@
 
     function addProbes() {
       if (!document.body || probes.length) return;
-      [
-        { tag: "div", className: "adsbox" },
-        { tag: "div", className: "ad-placement" },
-        { tag: "div", id: "ad-banner" }
-      ].forEach(function (definition) {
-        var element = document.createElement(definition.tag);
-        if (definition.className) element.className = definition.className;
+      var definitions = [
+        { cls: "adsbox" }, { cls: "ad-placement" }, { cls: "ad-banner" },
+        { cls: "ad-container" }, { cls: "ad-wrapper" }, { cls: "ad-slot" },
+        { cls: "ad-unit" }, { cls: "adsbygoogle" }, { cls: "advertisement" },
+        { cls: "banner-ad" }, { cls: "sponsored-content" },
+        { id: "ad-banner" }, { id: "google_ads_iframe" },
+        { id: "google_ads_frame" }, { id: "ad-container" }
+      ];
+      definitions.forEach(function (definition) {
+        var element = document.createElement("div");
+        if (definition.cls) element.className = definition.cls;
         if (definition.id) element.id = definition.id;
         element.setAttribute("aria-hidden", "true");
         element.textContent = "Advertisement";
         element.style.cssText =
-          "position:fixed!important;left:-10000px!important;top:0!important;" +
-          "width:14px!important;min-width:14px!important;height:14px!important;" +
-          "min-height:14px!important;display:block!important;visibility:visible!important;" +
+          "position:absolute!important;left:-10000px!important;top:0!important;" +
+          "width:24px!important;min-width:24px!important;height:24px!important;" +
+          "min-height:24px!important;display:block!important;visibility:visible!important;" +
           "opacity:1!important;overflow:hidden!important;pointer-events:none!important;";
         document.body.appendChild(element);
         probes.push(element);
       });
     }
 
-    function isProbeBlocked(element) {
-      var style = window.getComputedStyle(element);
-      var rect = element.getBoundingClientRect();
-      return style.display === "none" ||
-        style.visibility === "hidden" ||
-        Number(style.opacity) === 0 ||
-        element.offsetWidth < 2 ||
-        element.offsetHeight < 2 ||
-        rect.width < 2 ||
-        rect.height < 2 ||
-        element.getClientRects().length === 0;
+    function hasBlockedProbe() {
+      return probes.some(function (element) {
+        if (!document.documentElement.contains(element)) return true;
+        var style = window.getComputedStyle(element);
+        var rect = element.getBoundingClientRect();
+        return style.display === "none" || style.visibility === "hidden" ||
+          Number(style.opacity) === 0 || element.offsetWidth < 2 ||
+          element.offsetHeight < 2 || rect.width < 2 || rect.height < 2 ||
+          element.getClientRects().length === 0;
+      });
     }
 
-    function shouldWarn() {
-      if (isBypassed()) return false;
+    function detectBlocker(force) {
+      if (isBypassed()) return Promise.resolve(false);
+      if (detectionPromise) return detectionPromise;
+      if (!force && lastDetectionAt && Date.now() - lastDetectionAt < 10000) {
+        return Promise.resolve(lastDetectionValue);
+      }
       addProbes();
-      return probes.length > 0 && probes.some(isProbeBlocked);
+      detectionPromise = new Promise(function (resolve) {
+        var script = document.createElement("script");
+        var finished = false;
+        window.__mnSonaraAdsProbeLoaded = false;
+        function finish(blocked) {
+          if (finished) return;
+          finished = true;
+          script.onload = null;
+          script.onerror = null;
+          if (script.parentNode) script.parentNode.removeChild(script);
+          var result = !!blocked || hasBlockedProbe();
+          lastDetectionValue = result;
+          lastDetectionAt = Date.now();
+          resolve(result);
+        }
+        script.async = true;
+        script.src = "/ads.js?probe=" + Date.now();
+        script.onload = function () {
+          window.setTimeout(function () {
+            finish(window.__mnSonaraAdsProbeLoaded !== true);
+          }, 500);
+        };
+        script.onerror = function () { finish(true); };
+        document.head.appendChild(script);
+        window.setTimeout(function () {
+          finish(window.__mnSonaraAdsProbeLoaded !== true);
+        }, 1800);
+      }).then(function (result) {
+        detectionPromise = null;
+        return result;
+      });
+      return detectionPromise;
     }
 
     function closeNotice() {
@@ -206,43 +246,37 @@
             '<button class="mnsonara-blocker-close" type="button" aria-label="Close notice">×</button>' +
             '<div class="mnsonara-blocker-icon" aria-hidden="true">🛡️</div>' +
             '<p class="mnsonara-blocker-kicker">BROWSER NOTICE</p>' +
-            '<h2 id="mnsonara-blocker-title">A browser blocker may be interfering</h2>' +
-            '<p class="mnsonara-blocker-copy">An ad blocker or browser privacy setting may be hiding a resource used by MN Sonara. This can sometimes affect download links. Please allow this website and try again.</p>' +
+            '<h2 id="mnsonara-blocker-title">An ad blocker may be active</h2>' +
+            '<p class="mnsonara-blocker-copy">MN Sonara detected that your browser may be filtering advertising-related page resources. This site does not require ads to download the app, but allowing this website can help its page resources load correctly.</p>' +
             '<div class="mnsonara-blocker-steps" hidden>' +
               '<strong>How to allow MN Sonara</strong>' +
-              '<ol>' +
-                '<li>Open your browser’s Extensions or privacy controls.</li>' +
-                '<li>Find your ad blocker and pause it for <b>mnsonara.vercel.app</b>, or add this website to its allowlist.</li>' +
-                '<li>Return here and press <b>Retry</b>.</li>' +
-              '</ol>' +
-              '<p>In Chrome or Edge, use the Extensions icon beside the address bar. In Firefox, open Extensions and change the blocker’s site permission.</p>' +
+              '<ol><li>Open the Extensions icon beside your browser address bar.</li>' +
+              '<li>Find your ad blocker and pause it for <b>mnsonara.vercel.app</b>, or add this site to its allowlist.</li>' +
+              '<li>Return here and press <b>Retry</b>.</li></ol>' +
+              '<p>On Chrome or Edge, use the Extensions menu. In Firefox, open Extensions and change the blocker’s site permission.</p>' +
             '</div>' +
             '<div class="mnsonara-blocker-actions">' +
               '<button class="mnsonara-blocker-button mnsonara-blocker-help" type="button" aria-expanded="false">How to disable</button>' +
               '<button class="mnsonara-blocker-button mnsonara-blocker-retry" type="button">Retry</button>' +
             '</div>' +
             '<button class="mnsonara-blocker-continue" type="button">Continue to website anyway</button>' +
-            '<p class="mnsonara-blocker-footnote">This check is not perfect. Some privacy tools may trigger it even when downloads are allowed.</p>' +
+            '<p class="mnsonara-blocker-footnote">Detection varies by browser and blocker. A privacy filter can sometimes trigger this notice too.</p>' +
           '</section>';
         document.body.appendChild(overlay);
-
         var closeButton = overlay.querySelector(".mnsonara-blocker-close");
         var helpButton = overlay.querySelector(".mnsonara-blocker-help");
         var steps = overlay.querySelector(".mnsonara-blocker-steps");
-        var retryButton = overlay.querySelector(".mnsonara-blocker-retry");
-        var continueButton = overlay.querySelector(".mnsonara-blocker-continue");
-
         closeButton.addEventListener("click", closeNotice);
         helpButton.addEventListener("click", function () {
           steps.hidden = !steps.hidden;
           helpButton.setAttribute("aria-expanded", String(!steps.hidden));
           helpButton.textContent = steps.hidden ? "How to disable" : "Hide instructions";
         });
-        retryButton.addEventListener("click", function () {
+        overlay.querySelector(".mnsonara-blocker-retry").addEventListener("click", function () {
           setBypassed(false);
           window.location.reload();
         });
-        continueButton.addEventListener("click", function () {
+        overlay.querySelector(".mnsonara-blocker-continue").addEventListener("click", function () {
           setBypassed(true);
           closeNotice();
         });
@@ -256,23 +290,25 @@
       overlay.hidden = false;
     }
 
-    // Protect direct GitHub release links even when a visitor opens the downloads page directly.
     document.addEventListener("click", function (event) {
       var target = event.target;
       if (target && target.nodeType === 3) target = target.parentElement;
       var link = target && target.closest ? target.closest("a[href]") : null;
       if (!link || !/github\.com\/mnzonex\/MN-Sonara\/releases\/latest\/download\//i.test(link.href)) return;
-      if (!shouldWarn()) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-      showNotice();
+      detectBlocker(true).then(function (blocked) {
+        if (blocked) showNotice();
+        else window.location.href = link.href;
+      });
     }, true);
 
-    // Check every page, including direct visits to downloads.html.
     window.setTimeout(function () {
-      if (shouldWarn()) showNotice();
-    }, 250);
+      detectBlocker(false).then(function (blocked) {
+        if (blocked) showNotice();
+      });
+    }, 350);
   })();
 
 })();
