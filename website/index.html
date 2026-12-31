@@ -109,6 +109,22 @@
     .hero-meta { display: flex; flex-wrap: wrap; gap: 15px 22px; margin-top: 24px; color: var(--soft); font-size: .84rem; }
     .hero-meta span { display: inline-flex; align-items: center; gap: 7px; }
     .hero-meta span::before { content: "•"; color: var(--cyan); font-size: 1.25rem; line-height: 0; }
+    .hero-download-count {
+      display: inline-flex; align-items: center; gap: 10px;
+      margin-top: 19px; padding: 10px 14px;
+      border: 1px solid rgba(121,230,215,.18); border-radius: 15px;
+      background: linear-gradient(110deg,rgba(121,230,215,.075),rgba(185,154,255,.07));
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+    }
+    .hero-download-count-number {
+      color: var(--cyan); font-size: 1.2rem; line-height: 1;
+      font-weight: 820; letter-spacing: -.045em; font-variant-numeric: tabular-nums;
+    }
+    .hero-download-count-label { color: var(--text); font-size: .86rem; font-weight: 680; }
+    .hero-download-count-detail {
+      padding-left: 10px; border-left: 1px solid var(--line);
+      color: var(--soft); font-size: .75rem;
+    }
     .hero-visual { position: relative; min-width: 0; padding: 16px 0 30px 24px; }
     .visual-glow { position: absolute; inset: 8% 1% 0 12%; border-radius: 50%; background: rgba(132,91,219,.19); filter: blur(75px); pointer-events: none; }
     .screen-frame {
@@ -221,6 +237,8 @@
       .hero-actions { display: grid; grid-template-columns: 1fr; }
       .hero-actions .button { width: 100%; }
       .hero-meta { gap: 10px 15px; font-size: .77rem; }
+      .hero-download-count { gap: 8px; padding: 9px 12px; }
+      .hero-download-count-detail { font-size: .7rem; }
       .hero-visual { padding: 8px 0 23px 7px; }
       .screen-frame { padding: 6px; border-radius: 16px; transform: none; }
       .screen-frame img { border-radius: 11px; }
@@ -1224,6 +1242,11 @@
           <span>Windows 10 / 11 x64</span>
           <span>No account required</span>
         </div>
+        <div class="hero-download-count" aria-label="Combined Android and Windows downloads">
+          <span class="hero-download-count-number" data-total-downloads aria-live="polite">—</span>
+          <span class="hero-download-count-label">total downloads</span>
+          <span class="hero-download-count-detail">Android + Windows</span>
+        </div>
       </div>
 
       <div class="hero-visual" aria-label="MN Sonara application preview">
@@ -1517,6 +1540,76 @@
         .catch(function () {
           // Keep the stable /latest/download URLs as a fallback.
         });
+
+      // Aggregate published GitHub release downloads for the Android APK and Windows EXE.
+      // Refresh on page load and every five minutes without using a private API token.
+      function loadTotalDownloadCount() {
+        var nodes = document.querySelectorAll("[data-total-downloads]");
+        if (!nodes.length) return;
+
+        var releasesUrl = "https://api.github.com/repos/mnzonex/MN-Sonara/releases?per_page=100";
+        var refreshInterval = 5 * 60 * 1000;
+        var lastCheckedAt = 0;
+        var isLoading = false;
+
+        function getNextPage(linkHeader) {
+          if (!linkHeader) return null;
+          var match = linkHeader.match(/<([^>]+)>;\s*rel="next"/);
+          return match ? match[1] : null;
+        }
+
+        function fetchReleasePages(url, releases) {
+          return fetch(url, {
+            headers: { "Accept": "application/vnd.github+json" },
+            cache: "no-store"
+          }).then(function (response) {
+            if (!response.ok) throw new Error("GitHub release history returned " + response.status);
+            var nextPage = getNextPage(response.headers.get("Link"));
+            return response.json().then(function (page) {
+              if (Array.isArray(page)) releases = releases.concat(page);
+              return nextPage ? fetchReleasePages(nextPage, releases) : releases;
+            });
+          });
+        }
+
+        function refresh(force) {
+          if (isLoading || (!force && Date.now() - lastCheckedAt < refreshInterval)) return;
+          isLoading = true;
+
+          fetchReleasePages(releasesUrl, [])
+            .then(function (releases) {
+              var total = releases.reduce(function (releaseTotal, release) {
+                if (!release || release.draft) return releaseTotal;
+                var assets = Array.isArray(release.assets) ? release.assets : [];
+                return releaseTotal + assets.reduce(function (assetTotal, asset) {
+                  var name = String(asset.name || "").toLowerCase();
+                  if (!/\.(apk|exe)$/.test(name)) return assetTotal;
+                  var count = Number(asset.download_count);
+                  return assetTotal + (Number.isFinite(count) ? Math.max(0, count) : 0);
+                }, 0);
+              }, 0);
+
+              nodes.forEach(function (node) {
+                node.textContent = total.toLocaleString("en-US");
+                node.title = "Combined Android APK and Windows EXE downloads reported by GitHub. Refreshes every 5 minutes.";
+              });
+              lastCheckedAt = Date.now();
+            })
+            .catch(function (error) {
+              lastCheckedAt = Date.now();
+              console.warn("[MN Sonara] Could not load GitHub download totals:", error);
+            })
+            .then(function () {
+              isLoading = false;
+            });
+        }
+
+        refresh(true);
+        window.setInterval(function () { refresh(false); }, refreshInterval);
+        window.addEventListener("focus", function () { refresh(false); });
+      }
+
+      loadTotalDownloadCount();
 
       function closeDownloadDialog() {
         if (countdownTimer) window.clearInterval(countdownTimer);
