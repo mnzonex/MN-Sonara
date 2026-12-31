@@ -110,20 +110,40 @@
     .hero-meta span { display: inline-flex; align-items: center; gap: 7px; }
     .hero-meta span::before { content: "•"; color: var(--cyan); font-size: 1.25rem; line-height: 0; }
     .hero-download-count {
-      display: inline-flex; align-items: center; gap: 10px;
+      display: inline-flex; align-items: center; flex-wrap: wrap; gap: 9px;
+      width: fit-content; max-width: 100%; min-width: 0; box-sizing: border-box;
       margin-top: 19px; padding: 10px 14px;
       border: 1px solid rgba(121,230,215,.18); border-radius: 15px;
       background: linear-gradient(110deg,rgba(121,230,215,.075),rgba(185,154,255,.07));
       box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+      white-space: normal; overflow-wrap: anywhere;
     }
     .hero-download-count-number {
       color: var(--cyan); font-size: 1.2rem; line-height: 1;
       font-weight: 820; letter-spacing: -.045em; font-variant-numeric: tabular-nums;
+      flex: 0 0 auto;
     }
     .hero-download-count-label { color: var(--text); font-size: .86rem; font-weight: 680; }
-    .hero-download-count-detail {
-      padding-left: 10px; border-left: 1px solid var(--line);
-      color: var(--soft); font-size: .75rem;
+    .stats-strip { padding: 0 0 42px; }
+    .stats-strip-grid {
+      display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px;
+    }
+    .stats-strip-item {
+      min-width: 0; padding: 22px 14px; text-align: center;
+      border: 1px solid var(--line); border-radius: 18px;
+      background: linear-gradient(145deg,rgba(255,255,255,.045),rgba(255,255,255,.018));
+    }
+    .stats-strip-number {
+      display: block; color: var(--text); font-size: clamp(1.25rem,2.1vw,1.75rem);
+      font-weight: 790; line-height: 1.15; letter-spacing: -.055em;
+      font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+    }
+    .stats-strip-label {
+      display: block; margin-top: 7px; color: var(--soft);
+      font-size: .78rem; font-weight: 620; letter-spacing: .01em;
+    }
+    .stats-strip-number.accent {
+      color: var(--cyan);
     }
     .hero-visual { position: relative; min-width: 0; padding: 16px 0 30px 24px; }
     .visual-glow { position: absolute; inset: 8% 1% 0 12%; border-radius: 50%; background: rgba(132,91,219,.19); filter: blur(75px); pointer-events: none; }
@@ -238,7 +258,11 @@
       .hero-actions .button { width: 100%; }
       .hero-meta { gap: 10px 15px; font-size: .77rem; }
       .hero-download-count { gap: 8px; padding: 9px 12px; }
-      .hero-download-count-detail { font-size: .7rem; }
+      .hero-download-count-label { font-size: .8rem; }
+      .stats-strip { padding-bottom: 30px; }
+      .stats-strip-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+      .stats-strip-item { padding: 17px 10px; border-radius: 15px; }
+      .stats-strip-label { font-size: .73rem; }
       .hero-visual { padding: 8px 0 23px 7px; }
       .screen-frame { padding: 6px; border-radius: 16px; transform: none; }
       .screen-frame img { border-radius: 11px; }
@@ -1245,7 +1269,6 @@
         <div class="hero-download-count" aria-label="Combined Android and Windows downloads">
           <span class="hero-download-count-number" data-total-downloads aria-live="polite">—</span>
           <span class="hero-download-count-label">total downloads</span>
-          <span class="hero-download-count-detail">Android + Windows</span>
         </div>
       </div>
 
@@ -1253,6 +1276,27 @@
         <div class="visual-glow"></div>
         <div class="screen-frame">
           <img src="assets/hero.webp" alt="MN Sonara application interface preview" fetchpriority="high" decoding="async">
+        </div>
+      </div>
+    </section>
+
+    <section class="stats-strip" aria-label="MN Sonara at a glance">
+      <div class="wrap stats-strip-grid">
+        <div class="stats-strip-item">
+          <span class="stats-strip-number">2</span>
+          <span class="stats-strip-label">Supported Platforms</span>
+        </div>
+        <div class="stats-strip-item">
+          <span class="stats-strip-number accent" data-total-downloads aria-live="polite">—</span>
+          <span class="stats-strip-label">Total Downloads</span>
+        </div>
+        <div class="stats-strip-item">
+          <span class="stats-strip-number" data-version>v0.3.16</span>
+          <span class="stats-strip-label">Latest Version</span>
+        </div>
+        <div class="stats-strip-item">
+          <span class="stats-strip-number">FREE</span>
+          <span class="stats-strip-label">Music Player</span>
         </div>
       </div>
     </section>
