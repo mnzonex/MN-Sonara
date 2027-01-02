@@ -134,3 +134,19 @@
   }
 
 })();
+
+
+/* Automatic copyright year: keep every footer on the current year only. */
+(function updateFooterCopyrightYear() {
+  var currentYear = String(new Date().getFullYear());
+  document.querySelectorAll('footer').forEach(function (footer) {
+    var walker = document.createTreeWalker(footer, NodeFilter.SHOW_TEXT);
+    var node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue || node.nodeValue.indexOf('©') === -1) continue;
+      node.nodeValue = node.nodeValue.replace(/(©\s*)(?:\d{4}(?:\s*[–—-]\s*\d{4})?)/, function (_match, prefix) {
+        return prefix + currentYear;
+      });
+    }
+  });
+})();
